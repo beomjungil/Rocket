@@ -1,0 +1,302 @@
+import Carbon
+import SwiftUI
+
+final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
+@MainActor final class Controller: NSObject, NSApplicationDelegate {
+  // Leave space above Droppy panels (100, 1000 and 1001).
+  static let overlayLevel = NSWindow.Level(
+    rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 100)
+  let b = Board()
+  let panel = Panel(
+    contentRect: .zero, styleMask: [.borderless, .fullSizeContentView], backing: .buffered,
+    defer: false)
+  var keyRef: EventHotKeyRef?
+  var generation = 0
+  private var openingFocus: OpeningFocus?
+  var lastScan = Date.distantPast
+  private var tracking: (device: UInt, inward: Bool)?
+  let backdrop = NSVisualEffectView()
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let defaults = UserDefaults.standard
+    if defaults.data(forKey: "layout") == nil,
+      let previous = UserDefaults(suiteName: "local.beomjungil.Orbit")?.data(forKey: "layout")
+    {
+      defaults.set(previous, forKey: "layout")
+    }
+    b.applyIcon()
+    b.deviceCount = Trackpad.shared.start()
+    UserDefaults.standard.set(b.deviceCount, forKey: "trackpadDevices")
+    panel.level = Self.overlayLevel
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = false
+    panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
+    panel.isReleasedWhenClosed = false
+    panel.appearance = NSAppearance(named: .darkAqua)
+    let container = NSView(frame: NSScreen.main?.frame ?? .zero)
+    container.wantsLayer = true
+    backdrop.material = .fullScreenUI
+    backdrop.blendingMode = .behindWindow
+    backdrop.state = .active
+    backdrop.frame = container.bounds
+    backdrop.autoresizingMask = [.width, .height]
+    container.addSubview(backdrop)
+    panel.alphaValue = 0
+    panel.animationBehavior = .none
+    let host = NSHostingView(rootView: Screen(b: b))
+    host.sizingOptions = []
+    host.frame = container.bounds
+    host.autoresizingMask = [.width, .height]
+    container.addSubview(host)
+    panel.contentView = container
+    b.close = { [weak self] in self?.dismiss() }
+    var type = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+    InstallEventHandler(
+      GetApplicationEventTarget(),
+      { _, _, _ in
+        DispatchQueue.main.async { (NSApp.delegate as? Controller)?.toggle() }
+        return noErr
+      }, 1, &type, nil, nil)
+    let status = RegisterEventHotKey(
+      UInt32(kVK_Space), UInt32(controlKey | optionKey),
+      EventHotKeyID(signature: 0x4F52_4254, id: 1), GetApplicationEventTarget(), 0, &keyRef)
+    let bar = NSMenu()
+    let app = NSMenu()
+    bar.addItem(withTitle: "Rocket", action: nil, keyEquivalent: "").submenu = app
+    app.addItem(
+      withTitle: status == noErr ? "Rocket   ⌃⌥Space" : "Rocket", action: #selector(toggle),
+      keyEquivalent: ""
+    ).target = self
+    app.addItem(
+      withTitle: tr("Quit Rocket", "Rocket 종료"), action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    let edit = NSMenu()
+    bar.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
+    for (title, action, key) in [
+      ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+      ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
+    ] {
+      edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
+    }
+    NSApp.mainMenu = bar
+    NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .magnify]) {
+      [weak self] e in
+      guard let self, self.panel.isKeyWindow, self.b.visible else { return e }
+      if self.tracking != nil && e.type != .keyDown { return nil }
+      if self.b.cleaning && e.type == .magnify { return nil }
+      if self.b.pending != nil && e.type != .keyDown { return e }
+      if e.type == .scrollWheel {
+        self.b.wheel(e)
+        return nil
+      }
+      if e.type == .magnify {
+        if !self.b.pinchEnabled && e.magnification > 0.025 { self.dismiss() }
+        return nil
+      }
+      return self.b.key(e) ? nil : e
+    }
+    #if DEBUG
+      if CommandLine.arguments.contains("--verify-workflow") {
+        runSmokeTest()
+        return
+      }
+    #endif
+    if !CommandLine.arguments.contains("--background") {
+      show(fromLaunch: true)
+    } else {
+      refresh()
+      if let screen = NSScreen.main { resize(screen) }
+      panel.contentView?.layoutSubtreeIfNeeded()
+    }
+  }
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
+  {
+    if !b.visible { show(fromLaunch: true) }
+    return false
+  }
+  func applicationDidResignActive(_ notification: Notification) {
+    guard b.visible, !b.cleaning else { return }
+    guard let openingFocus else { dismiss(); return }
+    // Dock can temporarily hand focus back to the previous app. Let AppKit
+    // complete that handoff before requesting activation again.
+    let token = generation
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.generation == token, self.b.visible, !self.b.cleaning,
+        !NSApp.isActive else { return }
+      var focus = self.openingFocus ?? openingFocus
+      guard focus.claimRetry(input: OpeningFocus.inputCount()) else {
+        self.dismiss()
+        return
+      }
+      self.openingFocus = focus
+      self.panel.makeKeyAndOrderFront(nil)
+      requestActivation()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+        guard let self, self.generation == token, self.b.visible, !self.b.cleaning,
+          !NSApp.isActive else { return }
+        self.dismiss()
+      }
+    }
+  }
+  func applicationDidChangeScreenParameters(_ notification: Notification) {
+    if b.visible, let screen = panel.screen { resize(screen) }
+  }
+  func resize(_ screen: NSScreen) {
+    b.width = screen.frame.width
+    b.height = screen.frame.height
+    panel.setFrame(screen.frame, display: true)
+  }
+  @objc func toggle() {
+    if b.cleaning { return }
+    if b.visible { dismiss() } else { show() }
+  }
+  func refresh() {
+    if b.needsScan || Date().timeIntervalSince(lastScan) > 30 {
+      let fresh = b.library.scan()
+      if fresh != b.layout {
+        b.undo.removeAll()
+        b.redo.removeAll()
+      }
+      b.layout = fresh
+      b.save()
+      lastScan = Date()
+      b.needsScan = false
+    }
+  }
+  func pinch(_ event: Pinch.Event, device: UInt) {
+    switch event {
+    case .began(let inward):
+      guard !b.cleaning, b.pinchEnabled, tracking == nil, inward != b.visible, b.drag == nil else {
+        return
+      }
+      tracking = (device, inward)
+      if inward { show() }
+    case .progress(let value):
+      guard let tracking, tracking.device == device else { return }
+      let progress = tracking.inward ? value : 1 - value
+      // No interpolation while fingers are down. Reversing the pinch reverses every effect.
+      panel.alphaValue = progress
+      if !b.reduce { b.entrance.spread = 1 - progress }
+    case .ended(let commit):
+      guard let gesture = tracking, gesture.device == device else { return }
+      tracking = nil
+      if gesture.inward == commit {
+        animate(opening: true, settling: true)
+        if Date().timeIntervalSince(lastScan) > 30 {
+          DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, self.b.visible, self.b.drag == nil, self.b.normal, self.tracking == nil
+            else { return }
+            self.refresh()
+          }
+        }
+      } else {
+        dismiss(settling: true)
+      }
+    }
+  }
+  func show(fromLaunch: Bool = false) {
+    generation += 1
+    guard
+      let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+        ?? NSScreen.main
+    else { return }
+    if tracking == nil || b.layout.pages.isEmpty || b.needsScan { refresh() }
+    panel.makeFirstResponder(nil)
+    b.query = ""
+    b.page = 0
+    b.home = 0
+    b.group = nil
+    b.slide.reset()
+    b.settings = false
+    if b.pending != nil { b.finishReview() }
+    b.selected = nil
+    b.drag = nil
+    b.target = nil
+    b.overview = false
+    b.editing = false
+    b.organizing = false
+    resize(screen)
+    openingFocus = fromLaunch ? OpeningFocus() : nil
+    NSApp.presentationOptions = [.hideDock, .hideMenuBar]
+    if NSApp.isHidden { NSApp.unhide(nil) }
+    NSApp.activate()
+    b.focus += 1
+    if b.reduce { b.entrance.spread = 0 }
+    b.visible = true
+    panel.contentView?.layoutSubtreeIfNeeded()
+    panel.makeKeyAndOrderFront(nil)
+    panel.displayIfNeeded()
+    let interactive = tracking != nil
+    let presentation = generation
+    DispatchQueue.main.async { [weak self] in
+      guard !interactive, let self, self.generation == presentation, self.b.visible else { return }
+      self.animate(opening: true)
+    }
+    if !NSApp.isActive { requestActivation() }
+  }
+  // Accessory apps can be denied a direct activation after a Dock handoff.
+  // Launch Services can activate the existing process without creating a new one.
+  private func requestActivation() {
+    let config = NSWorkspace.OpenConfiguration()
+    config.activates = true
+    config.addsToRecentItems = false
+    let token = generation
+    NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) {
+      [weak self] _, _ in
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.generation == token, self.b.visible else { return }
+        self.panel.makeKeyAndOrderFront(nil)
+        self.b.focus += 1
+      }
+    }
+  }
+  func animate(opening: Bool, settling: Bool = false) {
+    // Only the cells travel. The live material and fixed controls crossfade in place.
+    let duration = b.reduce ? 0.14 : (settling ? 0.19 : (opening ? 0.38 : 0.29))
+    let movement: Animation =
+      settling
+      ? .easeOut(duration: duration)
+      : opening
+        ? .timingCurve(0.18, 0.69, 0.22, 1, duration: duration)
+        : .timingCurve(0.43, 0, 0.8, 0.45, duration: duration)
+    withAnimation(movement) { b.entrance.spread = opening || b.reduce ? 0 : 1 }
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = duration
+      context.timingFunction =
+        settling
+        ? CAMediaTimingFunction(name: .easeOut)
+        : opening
+          ? CAMediaTimingFunction(controlPoints: 0.2, 0.55, 0.29, 1)
+          : CAMediaTimingFunction(controlPoints: 0.42, 0, 0.75, 0.55)
+      panel.animator().alphaValue = opening ? 1 : 0
+    } completionHandler: { [weak self, token = generation] in
+      MainActor.assumeIsolated {
+        guard let self, opening, self.generation == token else { return }
+        self.openingFocus = nil
+      }
+    }
+  }
+  func dismiss(settling: Bool = false) {
+    tracking = nil
+    guard b.visible else { return }
+    let token = generation
+    openingFocus = nil
+    b.visible = false
+    animate(opening: false, settling: settling)
+    DispatchQueue.main.asyncAfter(deadline: .now() + (b.reduce ? 0.15 : (settling ? 0.20 : 0.31))) {
+      [weak self] in
+      guard let self, self.generation == token else { return }
+      self.panel.orderOut(nil)
+      NSApp.presentationOptions = []
+      if NSApp.isActive { NSApp.hide(nil) }
+    }
+  }
+}
+MainActor.assumeIsolated {
+  let app = NSApplication.shared
+  let controller = Controller()
+  app.delegate = controller
+  app.setActivationPolicy(.accessory)
+  withExtendedLifetime(controller) { app.run() }
+}

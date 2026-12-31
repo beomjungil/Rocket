@@ -1,0 +1,49 @@
+#!/bin/zsh
+set -eu
+cd "$(dirname "$0")"
+mode=${1:-release}
+swift build -c "$mode"
+stage=$(mktemp -d "$PWD/.build/package.XXXXXX")
+dest="$stage/Rocket.app/Contents"
+mkdir -p "$dest"/{MacOS,Resources}
+cp "$(swift build -c "$mode" --show-bin-path)/Rocket" "$dest/MacOS/Rocket.new"
+mv "$dest/MacOS/Rocket.new" "$dest/MacOS/Rocket"
+swift Icon.swift
+iconutil -c icns .build/Grid.iconset -o "$dest/Resources/Grid.icns"
+iconutil -c icns .build/Launchpad.iconset -o "$dest/Resources/Launchpad.icns"
+# Compile the default icon from the approved satin artwork.
+assets="$PWD/.build/SilverAssets/Satin"
+mkdir -p "$assets"
+xcrun actool "$PWD/LaunchPad Satin.icon" --compile "$assets" --platform macosx \
+  --minimum-deployment-target 26.0 --app-icon 'LaunchPad Satin' \
+  --output-partial-info-plist "$assets/info.plist" --output-format human-readable-text
+cp "$assets/LaunchPad Satin.icns" "$dest/Resources/SilverRocket.icns"
+cat >"$dest/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>local.beomjungil.Drawer</string>
+<key>CFBundleExecutable</key><string>Rocket</string>
+<key>CFBundleDisplayName</key><string>Rocket</string>
+<key>CFBundleName</key><string>Rocket</string>
+<key>CFBundleIconFile</key><string>SilverRocket.icns</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>LSUIElement</key><true/>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+# Sign a clean bundle before installing it under any Finder custom icon.
+codesign --force --sign - "$stage/Rocket.app"
+codesign --verify --strict "$stage/Rocket.app"
+app="${ROCKET_OUTPUT:-$PWD/Rocket.app}"
+mkdir -p "$app"
+if [[ -d "$app/Contents" ]]; then mv "$app/Contents" "$stage/previous"; fi
+if ! mv "$dest" "$app/Contents"; then
+  if [[ -d "$stage/previous" ]]; then mv "$stage/previous" "$app/Contents"; fi
+  exit 1
+fi
+touch "$app"
+codesign --verify "$app"
+python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$stage"

@@ -1,0 +1,330 @@
+import SwiftUI
+
+struct Metrics {
+  let area: CGSize
+  let folder: Bool
+  var columns = 7, lines = 5
+  var cols: Int { folder ? 3 : columns }
+  var rows: Int { folder ? 3 : lines }
+  var w: CGFloat { area.width / CGFloat(cols) }
+  var h: CGFloat { area.height / CGFloat(rows) }
+  var icon: CGFloat { min(132, min(w * 0.72, min(h * 0.76, h - 17))) }
+  func center(_ i: Int) -> CGPoint {
+    CGPoint(x: (CGFloat(i % cols) + 0.5) * w, y: (CGFloat(i / cols) + 0.5) * h)
+  }
+  func travel(_ index: Int, spread: CGFloat) -> CGSize {
+    let point = center(index)
+    return CGSize(
+      width: (point.x - area.width / 2) * 0.20 * spread,
+      height: (point.y - area.height / 2) * 0.20 * spread)
+  }
+  func slot(_ p: CGPoint) -> Int? {
+    guard CGRect(origin: .zero, size: area).contains(p) else { return nil }
+    return Int(p.y / h) * cols + Int(p.x / w)
+  }
+}
+struct Icon: View {
+  let tile: Tile
+  let side: CGFloat
+  let lib: Library
+  var body: some View {
+    if tile.folder {
+      ZStack {
+        let shape = RoundedRectangle(cornerRadius: side * 0.20, style: .continuous)
+        shape.fill(.white.opacity(0.24)).overlay(shape.stroke(.white.opacity(0.4), lineWidth: 0.8))
+          .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
+          .frame(width: side * 0.82, height: side * 0.82)
+        ForEach(Array(tile.apps.prefix(9).enumerated()), id: \.element) { i, id in
+          Image(nsImage: lib.icon(id)).resizable().frame(width: side * 0.228, height: side * 0.228)
+            .offset(x: CGFloat(i % 3 - 1) * side * 0.234, y: CGFloat(i / 3 - 1) * side * 0.234)
+        }
+      }.frame(width: side, height: side)
+    } else if tile.id.hasSuffix("/Calendar.app") {
+      TimelineView(.periodic(from: .now, by: 60)) { tick in
+        VStack(spacing: -side * 0.055) {
+          Text(tick.date, format: .dateTime.weekday(.abbreviated)).textCase(.uppercase)
+            .font(.system(size: side * 0.139, weight: .semibold)).foregroundStyle(.red)
+          Text(tick.date, format: .dateTime.day()).font(.system(size: side * 0.49, weight: .light))
+            .foregroundStyle(.black)
+        }.frame(width: side * 0.808, height: side * 0.808)
+          .background(.white, in: .rect(cornerRadius: side * 0.188)).shadow(
+            color: .black.opacity(0.25), radius: 2, y: 2
+          )
+          .frame(width: side, height: side)
+      }
+    } else {
+      Image(nsImage: lib.icon(tile.id)).resizable().interpolation(.high).frame(
+        width: side, height: side)
+    }
+  }
+}
+struct Cell: View {
+  let b: Board
+  let tile: Tile
+  let m: Metrics
+  let active: Bool
+  var thumbnail: CGFloat = 0
+  var organizing = false
+  @State private var hover = false
+  @State private var edgeTask: Task<Void, Never>?
+  var body: some View {
+    VStack(spacing: 0) {
+      Icon(tile: tile, side: m.icon, lib: b.library)
+        .scaleEffect(b.reduce ? 1 : b.target == tile.id ? 1.12 : hover ? 1.045 : 1)
+        .animation(.easeOut(duration: 0.14), value: hover)
+        .modifier(Wiggle(on: organizing && !b.reduce && b.drag == nil, seed: tile.id.hashValue))
+      HStack(spacing: 5) {
+        if b.library.unseen.contains(tile.id) { Circle().fill(.cyan).frame(width: 7, height: 7) }
+        Text(tile.name).font(.system(size: min(15, max(12, m.icon * 0.132)), weight: .medium))
+          .lineLimit(1)
+          .shadow(color: .black.opacity(0.9), radius: 2, y: 1)
+      }.frame(maxWidth: m.w - 8).opacity(thumbnail > 0 ? 0 : 1)
+    }
+    .frame(width: m.w - 4, height: min(m.h - 2, m.icon + 30))
+    .background(
+      RoundedRectangle(cornerRadius: 20).fill(
+        .white.opacity(active || b.target == tile.id ? 0.19 : 0))
+    )
+    .contentShape(Rectangle())
+    .opacity(b.drag?.id == tile.id ? 0.25 : 1)
+    .onHover { hover = $0 }
+    .onTapGesture {
+      if b.pending == nil && !b.organizing { b.open(tile) }
+    }
+    .simultaneousGesture(
+      LongPressGesture(minimumDuration: 0.55, maximumDistance: 5).onEnded { _ in
+        if b.drag == nil { b.organize(true) }
+      }
+    )
+    .accessibilityAddTraits(.isButton)
+    .accessibilityAction { b.open(tile) }
+    .gesture(
+      DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
+        .onChanged { v in
+          guard b.query.isEmpty, b.pending == nil else { return }
+          b.drag = tile
+          b.point = v.location
+          b.target = groupTarget(v.location)?.id
+          let x = v.location.x
+          let direction = x < 0 ? -1 : x > m.area.width ? 1 : 0
+          if direction == 0 {
+            edgeTask?.cancel()
+            edgeTask = nil
+          } else if edgeTask == nil && b.normal {
+            edgeTask = Task { @MainActor in
+              try? await Task.sleep(for: .milliseconds(430))
+              if !Task.isCancelled && b.drag != nil { b.go(b.page + direction) }
+            }
+          }
+        }.onEnded { v in
+          edgeTask?.cancel()
+          edgeTask = nil
+          guard b.drag != nil else { return }
+          b.drag = nil
+          b.target = nil
+          if let i = m.slot(v.location) {
+            if let group = b.group {
+              b.update { layout in
+                layout.change(group) { f in
+                  f.apps.removeAll { $0 == tile.id }
+                  f.apps.insert(tile.id, at: min(f.apps.count, i + b.sub * 9))
+                }
+              }
+            } else {
+              let target = groupTarget(v.location)
+              b.update { $0.move(tile, to: b.page, index: i, onto: target) }
+            }
+          } else if b.group != nil {
+            extract()
+          }
+        }
+    )
+    .overlay {
+      if organizing && Cleaner.allowed(tile) {
+        Button {
+          b.review(tile)
+        } label: {
+          Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
+            .frame(width: 22, height: 22).background(.regularMaterial, in: Circle()).overlay(
+              Circle().stroke(.white.opacity(0.4), lineWidth: 0.6))
+        }.buttonStyle(.plain).accessibilityLabel(tr("Uninstall ", "삭제 ") + tile.name)
+          .offset(x: -m.icon * 0.35, y: -m.icon * 0.36 - 9)
+      }
+    }
+    .contextMenu {
+      if b.query.isEmpty { Button(tr("Edit Apps", "앱 편집")) { b.organize(true) } }
+      if !tile.folder {
+        if Cleaner.allowed(tile) {
+          Button(tr("Uninstall…", "앱 삭제…"), role: .destructive) {
+            b.review(tile)
+          }
+          Divider()
+        }
+        Button(tr("Show in Finder", "Finder에서 보기")) {
+          b.close()
+          NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: tile.id)])
+        }
+      }
+      if b.group != nil { Button(tr("Move Out of Folder", "폴더에서 꺼내기")) { extract() } }
+      if b.normal {
+        Menu(tr("Move to Page", "페이지로 이동")) {
+          ForEach(0..<b.count, id: \.self) { p in
+            Button("\(p+1)") { b.update { $0.move(tile, to: p, index: 0) } }.disabled(p == b.page)
+          }
+          Button(tr("New Page", "새 페이지")) { b.update { $0.move(tile, to: b.count, index: 0) } }
+        }
+        if tile.folder {
+          Button(tr("Rename", "이름 변경")) {
+            b.open(tile)
+            b.editing = true
+          }
+          Button(tr("Ungroup", "폴더 풀기")) {
+            b.update { layout in
+              guard let i = layout.pages[b.page].firstIndex(of: tile) else { return }
+              layout.pages[b.page].remove(at: i)
+              for id in tile.apps.reversed() {
+                if let app = b.library.catalog[id] { layout.insert(app, page: b.page, at: i) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  func extract() {
+    guard let group = b.group else { return }
+    b.update { layout in
+      layout.change(group) { $0.apps.removeAll { $0 == tile.id } }
+      layout.insert(tile, page: b.page, at: 0)
+      layout.clean(b.library.catalog)
+    }
+  }
+  func groupTarget(_ p: CGPoint) -> Tile? {
+    guard !tile.folder, b.normal, let i = m.slot(p), b.tiles(b.page).indices.contains(i) else {
+      return nil
+    }
+    let c = m.center(i)
+    let t = b.tiles(b.page)[i]
+    return t.id != tile.id && hypot(c.x - p.x, c.y - 9 - p.y) < m.icon * 0.33 ? t : nil
+  }
+}
+
+// Only this transform subscribes to high-frequency trackpad events.
+struct Sliding: ViewModifier {
+  @ObservedObject var slide: Slide
+  let enabled: Bool
+  func body(content: Content) -> some View { content.offset(x: enabled ? slide.x : 0) }
+}
+@MainActor final class Entrance: ObservableObject {
+  @Published var spread: CGFloat
+  init(_ value: CGFloat) { spread = value }
+}
+// Keep the blur filter bounded to the cell rather than a screen-sized texture.
+struct CellMotion: ViewModifier {
+  @ObservedObject var entrance: Entrance
+  let m: Metrics
+  let index: Int
+  let thumbnail: CGFloat
+  func body(content: Content) -> some View {
+    let t = entrance.spread
+    let collapsed = thumbnail > 0
+    let ratio = collapsed ? thumbnail * 0.228 / m.icon : 1
+    let point = m.center(index)
+    let mini = CGPoint(
+      x: m.area.width / 2 + CGFloat(index % 3 - 1) * thumbnail * 0.234,
+      y: m.area.height / 2 + CGFloat(index / 3 - 1) * thumbnail * 0.234 + 9 * ratio)
+    content
+      .blur(radius: min(11, m.icon * 0.085) * t)
+      .scaleEffect((1 + 0.16 * t) * ratio)
+      .position(collapsed ? mini : point)
+      .offset(m.travel(index, spread: t))
+  }
+}
+// Page zero stays parked one viewport to the left, even several pages into a folder.
+// During collapse the outgoing page exits right as the preview slides into place.
+struct FolderPagePosition {
+  let current: Int
+  let expanded: Bool
+  func distance(_ p: Int) -> Int {
+    if !expanded && current > 0 {
+      if p == 0 { return 0 }
+      if p == current { return 1 }
+    }
+    return p == 0 && current > 1 ? -1 : p - current
+  }
+  func visible(_ p: Int) -> Bool {
+    if p == 0 && current > 1 { return !expanded }
+    if !expanded && current > 0 { return p == current || p == 0 }
+    return true
+  }
+}
+struct GridView: View {
+  @ObservedObject var b: Board
+  let m: Metrics
+  var folder: Tile? = nil
+  var thumbnail: CGFloat = 0
+  var body: some View {
+    let active = m.folder == (b.group != nil)
+    let page = m.folder ? b.sub : b.page
+    let apps = folder?.apps.compactMap { b.library.catalog[$0] } ?? b.results
+    let capacity = m.folder ? 9 : b.layout.capacity
+    let home = !m.folder && b.query.isEmpty
+    let total = home ? b.layout.pages.count : (apps.count + capacity - 1) / capacity
+    let span = m.folder ? m.area.width : b.width
+    let turn = FolderPagePosition(current: page, expanded: b.expanded || b.reduce)
+    ZStack {
+      ZStack {
+        ForEach(0..<total, id: \.self) { p in
+          if abs(p - page) <= 1 || b.drag != nil || (m.folder && p == 0) {
+            let tiles =
+              home ? b.layout.pages[p] : Array(apps.dropFirst(p * capacity).prefix(capacity))
+            ZStack(alignment: .topLeading) {
+              ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
+                Cell(
+                  b: b, tile: t, m: m, active: active && p == page && b.selected == i,
+                  thumbnail: thumbnail,
+                  organizing: b.organizing && active && p == page && b.pending == nil
+                )
+                .opacity(!m.folder && b.group == t.id ? 0 : 1)
+                .modifier(
+                  CellMotion(
+                    entrance: p == page && active ? b.entrance : b.stationary, m: m, index: i,
+                    thumbnail: thumbnail))
+              }
+            }.frame(width: m.area.width, height: m.area.height)
+              .opacity(!m.folder || turn.visible(p) ? 1 : 0)
+              .offset(x: CGFloat(m.folder ? turn.distance(p) : p - page) * span)
+              .allowsHitTesting(p == page || b.drag != nil)
+              .transition(.identity)
+          }
+        }
+      }.modifier(Sliding(slide: b.slide, enabled: active))
+      if active, let tile = b.drag {
+        Icon(tile: tile, side: m.icon * 1.07, lib: b.library).shadow(radius: 10).position(b.point)
+          .allowsHitTesting(false)
+      }
+    }.frame(width: m.area.width, height: m.area.height).coordinateSpace(name: "grid")
+  }
+}
+
+private struct Wiggle: ViewModifier {
+  let on: Bool
+  let seed: Int
+  @State private var tilt = false
+  func body(content: Content) -> some View {
+    let sign = seed.isMultiple(of: 2) ? 1.0 : -1.0
+    content.rotationEffect(.degrees(on ? (tilt ? 1.65 : -1.65) * sign : 0))
+      .onChange(of: on, initial: true) {
+        if on {
+          withAnimation(
+            .easeInOut(duration: 0.115 + Double(seed.magnitude % 5) * 0.006).repeatForever(
+              autoreverses: true)
+          ) { tilt = true }
+        } else {
+          var tx = Transaction()
+          tx.disablesAnimations = true
+          withTransaction(tx) { tilt = false }
+        }
+      }
+  }
+}
