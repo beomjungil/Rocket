@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Preferences: View {
   @ObservedObject var b: Board
+  @AppStorage(RocketLanguage.key) private var language = ""
   @State private var x: Int
   @State private var y: Int
   init(b: Board) {
@@ -10,13 +11,26 @@ struct Preferences: View {
     _y = State(initialValue: b.layout.rows)
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 20) {
+    VStack(alignment: .leading, spacing: 15) {
       HStack {
-        Text(tr("Rocket Settings", "Rocket 설정")).font(.title2.bold())
+        Text(tr("Settings", "설정")).font(.title2.bold())
         Spacer()
         Button(tr("Done", "완료")) { b.configure() }.buttonStyle(.glassProminent).keyboardShortcut(
           .defaultAction)
       }
+      Picker(tr("Language"), selection: Binding(
+        get: { RocketLanguage.available.contains(language) ? language : "" },
+        set: { code in
+          RocketLanguage.choose(code)
+          (NSApp.delegate as? Controller)?.updateMenu()
+        }
+      )) {
+        Text(tr("System Default")).tag("")
+        Divider()
+        ForEach(RocketLanguage.available, id: \.self) { code in
+          Text(verbatim: RocketLanguage.name(code)).tag(code)
+        }
+      }.pickerStyle(.menu)
       HStack(spacing: 26) {
         VStack(spacing: 12) {
           Stepper(tr("Columns", "열") + "  \(x)", value: $x, in: 4...12)
@@ -42,7 +56,8 @@ struct Preferences: View {
           } label: {
             VStack(spacing: 3) {
               Image(nsImage: choice.image).resizable().frame(width: 68, height: 68)
-              Text(choice.title).lineLimit(1).minimumScaleFactor(0.9)
+              Text(choice.title).lineLimit(2).minimumScaleFactor(0.78).multilineTextAlignment(.center)
+                .frame(height: 32)
             }.frame(maxWidth: .infinity).padding(.vertical, 8)
               .background(
                 .white.opacity(b.iconChoice == choice ? 0.16 : 0.04), in: .rect(cornerRadius: 14)
@@ -67,9 +82,12 @@ struct Preferences: View {
       HStack {
         Text(tr("Open Rocket", "Rocket 열기"))
         Spacer()
-        Text("⌃ ⌥ Space").foregroundStyle(.secondary)
+        Text("⌃ ⌥ " + tr("Space bar")).foregroundStyle(.secondary)
       }
-    }.padding(26).frame(width: 456).glassEffect(
+      Button(action: b.replayWelcome) {
+        Label(tr("Replay Welcome Tour", "온보딩 다시 보기"), systemImage: "arrow.counterclockwise")
+      }.buttonStyle(.glass)
+    }.padding(26).frame(width: 492).glassEffect(
       .regular.tint(.black.opacity(0.36)), in: .rect(cornerRadius: 32)
     )
 

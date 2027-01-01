@@ -8,6 +8,7 @@ dest="$stage/Rocket.app/Contents"
 mkdir -p "$dest"/{MacOS,Resources}
 cp "$(swift build -c "$mode" --show-bin-path)/Rocket" "$dest/MacOS/Rocket.new"
 mv "$dest/MacOS/Rocket.new" "$dest/MacOS/Rocket"
+cp -R Localizations/*.lproj "$dest/Resources/"
 swift Icon.swift
 iconutil -c icns .build/Grid.iconset -o "$dest/Resources/Grid.icns"
 iconutil -c icns .build/Launchpad.iconset -o "$dest/Resources/Launchpad.icns"
@@ -22,13 +23,14 @@ cat >"$dest/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.beomjungil.Drawer</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleExecutable</key><string>Rocket</string>
 <key>CFBundleDisplayName</key><string>Rocket</string>
 <key>CFBundleName</key><string>Rocket</string>
 <key>CFBundleIconFile</key><string>SilverRocket.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>1.1.0</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>

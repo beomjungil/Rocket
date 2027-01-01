@@ -8,7 +8,7 @@ enum RocketIcon: Int, CaseIterable {
     switch self {
     case .grid: tr("Grid", "격자")
     case .launchpad: tr("Launchpad", "런치패드")
-    case .apps: tr("Apps", "앱스")
+    case .apps: tr("Apps icon", "앱스")
     case .silverRocket: tr("Silver Rocket", "은색 로켓")
     }
   }

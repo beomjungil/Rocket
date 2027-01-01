@@ -134,6 +134,7 @@ import SwiftUI
   @Published var target: String?
   var home = 0
   var undo = [Layout](), redo = [Layout]()
+  var replayWelcome: () -> Void = {}
   var close: () -> Void = {}
   var width: CGFloat = 1000
   var last = Date.distantPast
@@ -278,7 +279,7 @@ import SwiftUI
       }
       return
     }
-    let span = group == nil ? width : min(552, height * 0.65, max(150, (height * 0.79 - 152) / 0.9))
+    let span = group == nil ? width : FolderGeometry(side: FolderGeometry.side(forHeight: height)).viewport.width
     if event.phase.contains(.began) { slide.reset() }
     if event.phase.contains(.cancelled) {
       go(current)

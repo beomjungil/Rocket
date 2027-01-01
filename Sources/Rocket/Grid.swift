@@ -1,5 +1,15 @@
 import SwiftUI
 
+struct FolderGeometry {
+  let side: CGFloat
+  static func side(forHeight height: CGFloat) -> CGFloat {
+    min(552, height * 0.65, max(150, (height * 0.79 - 152) / 0.9))
+  }
+  var grid: CGSize { CGSize(width: side, height: side * 0.9) }
+  // Padding belongs to each page. Clip only at the outer plate.
+  var viewport: CGSize { CGSize(width: grid.width + 36, height: grid.height + 36) }
+}
+
 struct Metrics {
   let area: CGSize
   let folder: Bool
@@ -147,7 +157,7 @@ struct Cell: View {
           Image(systemName: "xmark").font(.system(size: 11, weight: .bold))
             .frame(width: 22, height: 22).background(.regularMaterial, in: Circle()).overlay(
               Circle().stroke(.white.opacity(0.4), lineWidth: 0.6))
-        }.buttonStyle(.plain).accessibilityLabel(tr("Uninstall ", "삭제 ") + tile.name)
+        }.buttonStyle(.plain).accessibilityLabel(String(format: tr("Uninstall %@"), tile.name))
           .offset(x: -m.icon * 0.35, y: -m.icon * 0.36 - 9)
       }
     }
@@ -270,7 +280,7 @@ struct GridView: View {
     let capacity = m.folder ? 9 : b.layout.capacity
     let home = !m.folder && b.query.isEmpty
     let total = home ? b.layout.pages.count : (apps.count + capacity - 1) / capacity
-    let span = m.folder ? m.area.width : b.width
+    let span = m.folder ? FolderGeometry(side: m.area.width).viewport.width : b.width
     let turn = FolderPagePosition(current: page, expanded: b.expanded || b.reduce)
     ZStack {
       ZStack {

@@ -49,6 +49,10 @@ When you dismiss the grid, Rocket stays available for the shortcut and trackpad 
 
 **If macOS also opens Apps**, turn off **Apps** in System Settings → Trackpad → More Gestures. Rocket leaves your system gesture settings alone. Trackpad support uses Apple's private MultitouchSupport framework and may vary across macOS releases.
 
+## Languages
+
+Rocket follows the language macOS selects for the app. To choose a different one, open Rocket, press **⌘ ,**, and select **Language**. The change takes effect immediately and persists across launches. Choose **System Default** to follow macOS again. The language setting leaves app names, custom folder names, and system settings untouched.
+
 ## Contributing
 
 [Report a bug](https://github.com/beomjungil/Rocket/issues/new) with your macOS version, Mac model, steps to reproduce, and what you expected to happen. For animation issues, a short recording helps. Crop or hide personal information first.
@@ -76,6 +80,10 @@ Quit any installed copy before opening the local build. Both builds share prefer
 | Grid, folders, and search | [Grid.swift](Sources/Rocket/Grid.swift), [Screen.swift](Sources/Rocket/Screen.swift), and [State.swift](Sources/Rocket/State.swift) |
 | Trackpad gestures | [Pinch.swift](Sources/Rocket/Pinch.swift) |
 | App discovery and removal | [Library.swift](Sources/Rocket/Library.swift) and [Cleaner.swift](Sources/Rocket/Cleaner.swift) |
+
+### Improve a translation
+
+Find your language in [Localizations](Localizations) and edit the values in `Localizable.strings`. Keep the English keys, line breaks, and `%@` placeholders intact. If you add a new string, include it in every language and run `swift test` to check coverage. Use `./build.sh` to package the translations, then verify the change in Rocket.
 
 ### Submit a pull request
 

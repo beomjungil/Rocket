@@ -16,9 +16,6 @@ struct Tile: Identifiable, Codable, Equatable {
     apps = items
   }
 }
-func tr(_ en: String, _ ko: String) -> String {
-  Locale.preferredLanguages.first?.hasPrefix("ko") == true ? ko : en
-}
 extension String {
   var key: String {
     folding(

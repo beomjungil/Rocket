@@ -46,8 +46,9 @@ struct FolderView: View {
   @FocusState private var focused: Bool
   var body: some View {
     let full = b.expanded || b.reduce
-    let w = side + 36
-    let h = side * 0.9 + 36
+    let geometry = FolderGeometry(side: side)
+    let w = geometry.viewport.width
+    let h = geometry.viewport.height
     let radius: CGFloat = full ? 48 : icon * 0.2
     ZStack {
       ZStack {
@@ -64,13 +65,13 @@ struct FolderView: View {
           .shadow(color: .black.opacity(0.2), radius: full ? 18 : 3, y: full ? 10 : 2)
           .onTapGesture {}
         GridView(
-          b: b, m: Metrics(area: CGSize(width: side, height: side * 0.9), folder: true),
+          b: b, m: Metrics(area: geometry.grid, folder: true),
           folder: tile,
           thumbnail: full ? 0 : icon
         )
+        .frame(width: w, height: h)
         .mask {
-          RoundedRectangle(cornerRadius: full ? 0 : radius, style: .continuous)
-            .frame(width: full ? side : icon * 0.82, height: full ? side * 0.9 : icon * 0.82)
+          plate.frame(width: full ? w : icon * 0.82, height: full ? h : icon * 0.82)
         }
         .allowsHitTesting(b.expanded)
       }.frame(width: w, height: h)
@@ -232,7 +233,7 @@ struct Screen: View {
               .position(x: s.width * 0.91, y: s.height * 0.085).zIndex(2)
           }
           if let f = b.folder {
-            let side = min(552, s.height * 0.65, max(150, (s.height * 0.79 - 152) / 0.9))
+            let side = FolderGeometry.side(forHeight: s.height)
             FolderView(b: b, tile: f, side: side, source: origin(f, m, s), icon: m.icon)
               .zIndex(1).transition(.identity)
           }

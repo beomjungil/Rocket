@@ -7,6 +7,31 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   static let overlayLevel = NSWindow.Level(
     rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 100)
   let b = Board()
+  private let welcome = WelcomeController()
+  private var needsWelcome = false
+
+  private func startWelcome() {
+    tracking = nil
+    if b.visible {
+      generation += 1
+      b.visible = false
+      let token = generation
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = b.reduce ? 0.14 : 0.46
+        context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        panel.animator().alphaValue = 0
+      } completionHandler: { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, self.generation == token else { return }
+          self.panel.orderOut(nil)
+        }
+      }
+    }
+    welcome.present(board: b) { [weak self] in
+      self?.needsWelcome = false
+      self?.show()
+    }
+  }
   let panel = Panel(
     contentRect: .zero, styleMask: [.borderless, .fullSizeContentView], backing: .buffered,
     defer: false)
@@ -16,6 +41,28 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   var lastScan = Date.distantPast
   private var tracking: (device: UInt, inward: Bool)?
   let backdrop = NSVisualEffectView()
+  private var shortcutRegistered = false
+  func updateMenu() {
+    let bar = NSMenu()
+    let app = NSMenu()
+    bar.addItem(withTitle: "Rocket", action: nil, keyEquivalent: "").submenu = app
+    app.addItem(
+      withTitle: shortcutRegistered ? "Rocket   ⌃⌥" + tr("Space bar") : "Rocket", action: #selector(toggle),
+      keyEquivalent: ""
+    ).target = self
+    app.addItem(
+      withTitle: tr("Quit Rocket", "Rocket 종료"), action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+    let edit = NSMenu()
+    bar.addItem(withTitle: tr("Edit"), action: nil, keyEquivalent: "").submenu = edit
+    for (title, action, key) in [
+      ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
+      ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
+    ] {
+      edit.addItem(withTitle: tr(title), action: Selector(action), keyEquivalent: key)
+    }
+    NSApp.mainMenu = bar
+  }
   func applicationDidFinishLaunching(_ notification: Notification) {
     let defaults = UserDefaults.standard
     if defaults.data(forKey: "layout") == nil,
@@ -43,7 +90,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     container.addSubview(backdrop)
     panel.alphaValue = 0
     panel.animationBehavior = .none
-    let host = NSHostingView(rootView: Screen(b: b))
+    let host = NSHostingView(rootView: LocalizedRoot(content: Screen(b: b)))
     host.sizingOptions = []
     host.frame = container.bounds
     host.autoresizingMask = [.width, .height]
@@ -61,25 +108,8 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     let status = RegisterEventHotKey(
       UInt32(kVK_Space), UInt32(controlKey | optionKey),
       EventHotKeyID(signature: 0x4F52_4254, id: 1), GetApplicationEventTarget(), 0, &keyRef)
-    let bar = NSMenu()
-    let app = NSMenu()
-    bar.addItem(withTitle: "Rocket", action: nil, keyEquivalent: "").submenu = app
-    app.addItem(
-      withTitle: status == noErr ? "Rocket   ⌃⌥Space" : "Rocket", action: #selector(toggle),
-      keyEquivalent: ""
-    ).target = self
-    app.addItem(
-      withTitle: tr("Quit Rocket", "Rocket 종료"), action: #selector(NSApplication.terminate(_:)),
-      keyEquivalent: "q")
-    let edit = NSMenu()
-    bar.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
-    for (title, action, key) in [
-      ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"),
-      ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
-    ] {
-      edit.addItem(withTitle: title, action: Selector(action), keyEquivalent: key)
-    }
-    NSApp.mainMenu = bar
+    shortcutRegistered = status == noErr
+    updateMenu()
     NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .magnify]) {
       [weak self] e in
       guard let self, self.panel.isKeyWindow, self.b.visible else { return e }
@@ -102,6 +132,8 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
         return
       }
     #endif
+    needsWelcome = WelcomeStep.pending(defaults)
+    b.replayWelcome = { [weak self] in self?.startWelcome() }
     if !CommandLine.arguments.contains("--background") {
       show(fromLaunch: true)
     } else {
@@ -140,6 +172,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
   }
   func applicationDidChangeScreenParameters(_ notification: Notification) {
+    welcome.resize()
     if b.visible, let screen = panel.screen { resize(screen) }
   }
   func resize(_ screen: NSScreen) {
@@ -148,7 +181,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     panel.setFrame(screen.frame, display: true)
   }
   @objc func toggle() {
-    if b.cleaning { return }
+    if b.cleaning || welcome.shortcut() { return }
     if b.visible { dismiss() } else { show() }
   }
   func refresh() {
@@ -165,6 +198,19 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
   }
   func pinch(_ event: Pinch.Event, device: UInt) {
+    if welcome.active { welcome.pinch(event, device: device); return }
+    if needsWelcome {
+      switch event {
+      case .began(let inward):
+        if inward && b.pinchEnabled && tracking == nil { tracking = (device, true) }
+      case .ended(let commit):
+        guard tracking?.device == device else { return }
+        tracking = nil
+        if commit { startWelcome() }
+      case .progress: break
+      }
+      return
+    }
     switch event {
     case .began(let inward):
       guard !b.cleaning, b.pinchEnabled, tracking == nil, inward != b.visible, b.drag == nil else {
@@ -196,6 +242,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
   }
   func show(fromLaunch: Bool = false) {
+    if needsWelcome || welcome.active { startWelcome(); return }
     generation += 1
     guard
       let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })

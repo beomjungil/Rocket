@@ -179,7 +179,7 @@ struct Cleaner: Sendable {
       guard item.url == app || item.url.path.hasPrefix(library.path + "/"),
         Self.identity(item.url) == item.identity
       else {
-        errors.append(item.id + tr(" changed or unavailable", " 변경되었거나 접근할 수 없음"))
+        errors.append(String(format: tr("%@ changed or unavailable"), item.id))
         if item.url == app { break }
         continue
       }
