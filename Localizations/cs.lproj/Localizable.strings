@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Přidat Rocket do Docku";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Podržte ikonu Rocket nahoře a přetáhněte ji mezi aplikace v Docku.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Podržte ikonu Rocket nahoře, přetáhněte ji do seznamu Zpřístupnění a zapněte Rocket.";
+"Check for Updates…" = "Vyhledat aktualizace…";
+"Automatically check for updates" = "Automaticky hledat aktualizace";
+"Automatically download and install updates" = "Automaticky stahovat a instalovat aktualizace";

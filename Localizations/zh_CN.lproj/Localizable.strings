@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "将 Rocket 添加到程序坞";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "按住上方的 Rocket 图标，将它拖放到程序坞中的两个应用之间。";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "按住上方的 Rocket 图标，将它拖放到辅助功能列表中，然后启用 Rocket。";
+"Check for Updates…" = "检查更新…";
+"Automatically check for updates" = "自动检查更新";
+"Automatically download and install updates" = "自动下载并安装更新";

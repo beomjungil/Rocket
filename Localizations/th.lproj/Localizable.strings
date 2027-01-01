@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "เพิ่ม Rocket ไปยัง Dock";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "กดไอคอน Rocket ด้านบนค้างไว้ แล้วลากไปวางระหว่างแอปใน Dock";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "กดไอคอน Rocket ด้านบนค้างไว้ ลากไปวางในรายการการช่วยการเข้าถึง แล้วเปิดใช้ Rocket";
+"Check for Updates…" = "ตรวจหารายการอัปเดต…";
+"Automatically check for updates" = "ตรวจหารายการอัปเดตโดยอัตโนมัติ";
+"Automatically download and install updates" = "ดาวน์โหลดและติดตั้งรายการอัปเดตโดยอัตโนมัติ";

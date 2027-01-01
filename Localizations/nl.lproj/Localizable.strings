@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Voeg Rocket toe aan het Dock";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Houd het Rocket-symbool hierboven ingedrukt en sleep het tussen twee apps in het Dock.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Houd het Rocket-symbool hierboven ingedrukt, sleep het naar de lijst Toegankelijkheid en schakel Rocket in.";
+"Check for Updates…" = "Zoek naar updates…";
+"Automatically check for updates" = "Zoek automatisch naar updates";
+"Automatically download and install updates" = "Download en installeer updates automatisch";

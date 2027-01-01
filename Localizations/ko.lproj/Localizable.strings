@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Dock에 Rocket 추가";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "위의 Rocket 아이콘을 꾹 누른 채 Dock의 앱 사이로 끌어다 놓으세요.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "위의 Rocket 아이콘을 꾹 누른 채 손쉬운 사용 목록에 끌어다 놓고 Rocket을 켜세요.";
+"Check for Updates…" = "업데이트 확인…";
+"Automatically check for updates" = "자동으로 업데이트 확인";
+"Automatically download and install updates" = "업데이트 자동 다운로드 및 설치";

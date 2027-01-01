@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Lägg till Rocket i Dock";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Håll ned Rocket-symbolen ovan och dra den mellan två appar i Dock.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Håll ned Rocket-symbolen ovan, dra den till listan Hjälpmedel och aktivera Rocket.";
+"Check for Updates…" = "Sök efter uppdateringar…";
+"Automatically check for updates" = "Sök automatiskt efter uppdateringar";
+"Automatically download and install updates" = "Hämta och installera uppdateringar automatiskt";

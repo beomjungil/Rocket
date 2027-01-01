@@ -11,13 +11,24 @@ struct Preferences: View {
     _y = State(initialValue: b.layout.rows)
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 15) {
+    VStack(alignment: .leading, spacing: 12) {
       HStack {
         Text(tr("Settings", "설정")).font(.title2.bold())
         Spacer()
         Button(tr("Done", "완료")) { b.configure() }.buttonStyle(.glassProminent).keyboardShortcut(
           .defaultAction)
       }
+      ScrollView {
+        settingsContent.padding(4)
+      }.scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: max(220, min(635, b.height - 138)))
+    }.padding(22).frame(width: 500).glassEffect(
+      .regular.tint(.black.opacity(0.36)), in: .rect(cornerRadius: 32)
+    )
+    .onChange(of: x) { resize() }.onChange(of: y) { resize() }
+  }
+  private var settingsContent: some View {
+    VStack(alignment: .leading, spacing: 14) {
       Picker(tr("Language"), selection: Binding(
         get: { RocketLanguage.available.contains(language) ? language : "" },
         set: { code in
@@ -87,11 +98,9 @@ struct Preferences: View {
       Button(action: b.replayWelcome) {
         Label(tr("Replay Welcome Tour", "온보딩 다시 보기"), systemImage: "arrow.counterclockwise")
       }.buttonStyle(.glass)
-    }.padding(26).frame(width: 492).glassEffect(
-      .regular.tint(.black.opacity(0.36)), in: .rect(cornerRadius: 32)
-    )
-
-    .onChange(of: x) { resize() }.onChange(of: y) { resize() }
+      Divider()
+      UpdateSettings()
+    }
   }
   func resize() {
     guard x != b.layout.columns || y != b.layout.rows else { return }

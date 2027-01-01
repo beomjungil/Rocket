@@ -5,7 +5,10 @@ mode=${1:-release}
 swift build -c "$mode"
 stage=$(mktemp -d "$PWD/.build/package.XXXXXX")
 dest="$stage/Rocket.app/Contents"
-mkdir -p "$dest"/{MacOS,Resources}
+mkdir -p "$dest"/{MacOS,Resources,Frameworks}
+sparkle="$PWD/.build/artifacts/sparkle/Sparkle"
+ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$dest/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$dest/Resources/Sparkle-LICENSE.txt"
 cp "$(swift build -c "$mode" --show-bin-path)/Rocket" "$dest/MacOS/Rocket.new"
 mv "$dest/MacOS/Rocket.new" "$dest/MacOS/Rocket"
 cp -R Localizations/*.lproj "$dest/Resources/"
@@ -29,8 +32,15 @@ cat >"$dest/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Rocket</string>
 <key>CFBundleIconFile</key><string>SilverRocket.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>1.1.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>SUFeedURL</key><string>https://github.com/beomjungil/Rocket/releases/latest/download/appcast.xml</string>
+<key>SUPublicEDKey</key><string>JTNcqGEfJMu5lmBzpoxoFdpB9mZwgzUIPDzSqrTRu+8=</string>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUEnableAutomaticChecks</key><false/>
+<key>SUAutomaticallyUpdate</key><false/>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>NSHighResolutionCapable</key><true/>

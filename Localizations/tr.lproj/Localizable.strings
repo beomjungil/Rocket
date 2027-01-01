@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Rocket’ı Dock’a ekleyin";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Yukarıdaki Rocket simgesini basılı tutup Dock’taki uygulamaların arasına sürükleyip bırakın.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Yukarıdaki Rocket simgesini basılı tutup Erişilebilirlik listesine sürükleyin ve Rocket’ı açın.";
+"Check for Updates…" = "Güncellemeleri denetle…";
+"Automatically check for updates" = "Güncellemeleri otomatik denetle";
+"Automatically download and install updates" = "Güncellemeleri otomatik indir ve yükle";

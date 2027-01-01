@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Dodaj Rocket do Docka";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Przytrzymaj ikonę Rocket powyżej i przeciągnij ją między aplikacje w Docku.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Przytrzymaj ikonę Rocket powyżej, przeciągnij ją na listę Dostępność i włącz Rocket.";
+"Check for Updates…" = "Sprawdź uaktualnienia…";
+"Automatically check for updates" = "Automatycznie sprawdzaj uaktualnienia";
+"Automatically download and install updates" = "Automatycznie pobieraj i instaluj uaktualnienia";

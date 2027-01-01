@@ -49,6 +49,12 @@ When you dismiss the grid, Rocket stays available for the shortcut and trackpad 
 
 **If macOS also opens Apps**, turn off **Apps** in System Settings → Trackpad → More Gestures. Rocket leaves your system gesture settings alone. Trackpad support uses Apple's private MultitouchSupport framework and may vary across macOS releases.
 
+## Updates
+
+Rocket 1.2.0 introduces [Sparkle](https://sparkle-project.org/) updates. If you use an older version, quit Rocket and install the latest DMG once. Open Rocket from Applications and press **⌘ ,** to see the installed version and **Check for Updates…**.
+
+Automatic checks and automatic installation are both off by default. Turn on automatic checks to receive update notifications. Enable automatic downloads and installation if you want Rocket to install updates when you quit. Turning off automatic checks also turns off automatic installation.
+
 ## Languages
 
 Rocket follows the language macOS selects for the app. To choose a different one, open Rocket, press **⌘ ,**, and select **Language**. The change takes effect immediately and persists across launches. Choose **System Default** to follow macOS again. The language setting leaves app names, custom folder names, and system settings untouched.
@@ -70,7 +76,7 @@ swift test
 open Rocket.app
 ```
 
-Quit any installed copy before opening the local build. Both builds share preferences and the global shortcut. The build script signs the app locally, so development doesn't require a Developer ID certificate.
+Quit any installed copy before opening the local build. Both builds share preferences and the global shortcut. Swift Package Manager downloads the pinned Sparkle framework. The build script signs the app locally, so development doesn't require a Developer ID certificate.
 
 ### Find your way around
 
@@ -94,6 +100,8 @@ Find your language in [Localizations](Localizations) and edit the values in `Loc
 <details>
 <summary>Packaging a release</summary>
 
-Install [uv](https://docs.astral.sh/uv/). Set `SIGN_IDENTITY` to your Developer ID Application identity and `NOTARY_PROFILE` to the name of a notarytool Keychain profile. Run `./scripts/release.sh` on Apple silicon to build and sign the DMG, submit it to Apple, staple the ticket, and verify the image. Without a profile, the script produces a signed, unnotarized image.
+Install [uv](https://docs.astral.sh/uv/). Set `SIGN_IDENTITY` to your Developer ID Application identity and `NOTARY_PROFILE` to the name of a notarytool Keychain profile. Run `./scripts/release.sh` on Apple silicon to build and sign the DMG, submit it to Apple, staple the ticket, and verify the image. The release script also needs the Sparkle signing key in Keychain under the bundle identifier. Without a notarization profile, it produces a signed, unnotarized image only.
+
+For each update, increment both version fields in `build.sh`. Publish the final DMG and signed `.build/appcast.xml` together in the latest GitHub release, tagged `v<short version>`. Keep both asset names intact. The app checks the signature of the feed and the archive before extraction. Forks should use their own feed URL, bundle identifier and public key.
 
 </details>

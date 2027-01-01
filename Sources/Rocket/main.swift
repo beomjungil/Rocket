@@ -70,6 +70,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     {
       defaults.set(previous, forKey: "layout")
     }
+    Updates.shared.start()
     b.applyIcon()
     b.deviceCount = Trackpad.shared.start()
     UserDefaults.standard.set(b.deviceCount, forKey: "trackpadDevices")
@@ -117,6 +118,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       if self.b.cleaning && e.type == .magnify { return nil }
       if self.b.pending != nil && e.type != .keyDown { return e }
       if e.type == .scrollWheel {
+        if self.b.settings { return e }
         self.b.wheel(e)
         return nil
       }
@@ -324,7 +326,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       }
     }
   }
-  func dismiss(settling: Bool = false) {
+  func dismiss(settling: Bool = false, forUpdate: Bool = false) {
     tracking = nil
     guard b.visible else { return }
     let token = generation
@@ -336,7 +338,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       guard let self, self.generation == token else { return }
       self.panel.orderOut(nil)
       NSApp.presentationOptions = []
-      if NSApp.isActive { NSApp.hide(nil) }
+      if !forUpdate && NSApp.isActive { NSApp.hide(nil) }
     }
   }
 }

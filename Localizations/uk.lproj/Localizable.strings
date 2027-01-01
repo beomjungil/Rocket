@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Додати Rocket до Dock";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Затисніть іконку Rocket вище та перетягніть її між програмами в Dock.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Затисніть іконку Rocket вище, перетягніть її до списку «Доступність» та ввімкніть Rocket.";
+"Check for Updates…" = "Перевірити оновлення…";
+"Automatically check for updates" = "Автоматично перевіряти оновлення";
+"Automatically download and install updates" = "Автоматично завантажувати й інсталювати оновлення";

@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "Rocket hozzáadása a Dockhoz";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "Tartsa lenyomva a fenti Rocket ikont, és húzza a Dock két appja közé.";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "Tartsa lenyomva a fenti Rocket ikont, húzza a Kisegítő lehetőségek listájába, majd kapcsolja be a Rocketet.";
+"Check for Updates…" = "Frissítések keresése…";
+"Automatically check for updates" = "Frissítések automatikus keresése";
+"Automatically download and install updates" = "Frissítések automatikus letöltése és telepítése";

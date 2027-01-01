@@ -104,3 +104,6 @@
 "Add Rocket to the Dock" = "RocketをDockに追加";
 "Press and hold the Rocket icon above, then drag it between apps in the Dock and release." = "上のRocketアイコンを長押しして、Dockのアプリの間にドラッグ＆ドロップします。";
 "Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket." = "上のRocketアイコンを長押しして「アクセシビリティ」のリストにドラッグし、Rocketをオンにします。";
+"Check for Updates…" = "アップデートを確認…";
+"Automatically check for updates" = "アップデートを自動的に確認";
+"Automatically download and install updates" = "アップデートを自動的にダウンロードしてインストール";
