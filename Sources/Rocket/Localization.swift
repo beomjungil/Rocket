@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 import os
 
 // Keep Apple's per-app language in effect unless the user chooses an override.
@@ -42,18 +42,4 @@ func tr(_ key: String, _ korean: String? = nil) -> String {
   let bundle = RocketLanguage.current
   let fallback = bundle.preferredLocalizations.first == "ko" ? korean : nil
   return bundle.localizedString(forKey: key, value: fallback ?? key, table: nil)
-}
-
-struct LocalizedRoot<Content: View>: View {
-  @AppStorage(RocketLanguage.key) private var override = ""
-  let content: Content
-
-  var body: some View {
-    let code = RocketLanguage.available.contains(override) ? override : RocketLanguage.system
-    let locale = Locale(identifier: code)
-    content.id(code)
-      .environment(\.locale, override.isEmpty ? .current : locale)
-      .environment(\.layoutDirection, locale.language.characterDirection == .rightToLeft
-                   ? .rightToLeft : .leftToRight)
-  }
 }

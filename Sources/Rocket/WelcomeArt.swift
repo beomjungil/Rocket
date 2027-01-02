@@ -1,12 +1,16 @@
-import SwiftUI
+import AppKit
 
 // One set of views stays mounted from the pinch through the folder opening.
 // Positions are in a 560 x 280 point demonstration, independent of the user's layout.
 struct TourScene {
-  static let names = ["Mail", "Photos", "Notes", "Music", "Maps",
-                      "Books", "Clock", "Calculator", "Reminders", "Podcasts"]
-  let titles = names.map { RocketLanguage.current.localizedString(
-    forKey: "demo." + $0, value: $0, table: nil) }
+  static let names = [
+    "Mail", "Photos", "Notes", "Music", "Maps",
+    "Books", "Clock", "Calculator", "Reminders", "Podcasts",
+  ]
+  let titles = names.map {
+    RocketLanguage.current.localizedString(
+      forKey: "demo." + $0, value: $0, table: nil)
+  }
   static let order = [0, 2, 3, 1, 4, 5, 6, 7, 8, 9]
   static func slot(_ i: Int) -> CGPoint {
     CGPoint(x: 80 + (i % 5) * 100, y: 109 + (i / 5) * 101)
@@ -39,243 +43,103 @@ struct TourScene {
   }
 }
 
-struct TourGrid: View {
-  let step: WelcomeStep
-  let trackpad: Bool
-  let replay: Int
-  @State private var scene = TourScene()
-  @Environment(\.accessibilityReduceMotion) private var reduce
-  private static let icons = TourScene.names.map {
-    NSWorkspace.shared.icon(forFile: "/System/Applications/\($0).app")
-  }
-
-  var body: some View {
-    ZStack {
-      ZStack {
-        HStack(spacing: 6) {
-          Image(systemName: "magnifyingglass")
-          Text(scene.query.isEmpty ? tr("Search", "검색") : scene.query)
-          if step == .search {
-            Capsule().fill(Color.accentColor).frame(width: 2, height: 15)
-          }
-        }.font(.system(size: 14)).frame(width: 198, height: 29)
-          .background(.white.opacity(0.11), in: Capsule())
-          .overlay(Capsule().stroke(.white.opacity(0.16)))
-          .position(x: 280, y: 25)
-          .blur(radius: scene.expanded ? 6 : 0)
-        if scene.folder || scene.drop {
-          RoundedRectangle(cornerRadius: scene.expanded ? 33 : 15, style: .continuous)
-            .fill(.regularMaterial).overlay {
-              RoundedRectangle(cornerRadius: scene.expanded ? 33 : 15)
-                .stroke(.white.opacity(0.28))
-            }
-            .frame(width: scene.expanded ? 270 : 64, height: scene.expanded ? 150 : 64)
-            .position(scene.expanded ? CGPoint(x: 280, y: 161) : TourScene.slot(scene.folder ? 3 : 4))
-            .zIndex(2)
-        }
-        if scene.folder && !scene.expanded {
-          Text(tr("Travel", "여행")).font(.system(size: 12, weight: .medium))
-            .position(x: TourScene.slot(3).x, y: 151)
-        }
-        ForEach(TourScene.names.indices, id: \.self) { i in
-          tile(i)
-        }
-        if let cursor = scene.cursor {
-          ZStack {
-            Circle().stroke(.white.opacity(0.7), lineWidth: 1.6)
-              .frame(width: 40, height: 40).opacity(scene.holding ? 1 : 0)
-              .scaleEffect(scene.holding ? 1 : 0.55)
-            Image(systemName: "cursorarrow").font(.system(size: 26, weight: .bold))
-              .foregroundStyle(.white).shadow(color: .black.opacity(0.8), radius: 2)
-              .offset(x: 7, y: 10)
-          }.position(x: cursor.x + 10, y: cursor.y + 12).zIndex(6)
-        }
+@MainActor final class TourGrid: Surface {
+  init(_ step: WelcomeStep, _ track: Bool, _ motion: Motion) {
+    super.init(frame: CGRect(x: 0, y: 0, width: 560, height: 280))
+    var scene = TourScene()
+    let search = glass(CGRect(x: 175, y: 6, width: 210, height: 34), 17)
+    let text = search.label(tr("Search"), search.bounds.insetBy(dx: 12, dy: 8))
+    let plate = NSGlassEffectView()
+    addSubview(plate)
+    let icons = TourScene.names.enumerated().map { i, name in
+      let item = put(Surface(), CGRect(center: TourScene.slot(i), 94, 86))
+      item.put(
+        NSImageView(
+          image: NSWorkspace.shared.icon(forFile: "/System/Applications/" + name + ".app")),
+        CGRect(x: 15, y: 0, width: 64, height: 64)
+      ).imageScaling = .scaleProportionallyUpOrDown
+      item.label(scene.titles[i], CGRect(x: 0, y: 66, width: 94, height: 18), 11)
+      return item
+    }
+    let cursor = put(
+      NSImageView(image: NSCursor.arrow.image), CGRect(x: 0, y: 0, width: 24, height: 30))
+    let groupTitle = label(
+      tr("Travel", "여행"), CGRect(x: 330, y: 139, width: 100, height: 20), 12, .medium)
+    let prompt = put(Surface(), bounds)
+    prompt.isHidden = step != .launch
+    let fingers = [
+      CGPoint(x: -50, y: -34), CGPoint(x: 6, y: -47), CGPoint(x: 63, y: -25),
+      CGPoint(x: -68, y: 50),
+    ]
+    var dots = [Surface]()
+    if step == .launch && track {
+      let pad = prompt.glass(CGRect(center: bounds.center, 245, 166), 18)
+      for _ in fingers {
+        let dot = pad.put(Surface(), .zero)
+        dot.fill(.white.withAlphaComponent(0.9), 10)
+        dots.append(dot)
       }
-      .scaleEffect(scene.revealed || reduce ? 1 : 1.18)
-      .opacity(scene.revealed ? 1 : 0)
-      .blur(radius: scene.revealed || reduce ? 0 : 6)
-      if scene.opening {
-        if trackpad {
-          FingerPad(progress: scene.revealed ? 1 : 0)
-            .scaleEffect(scene.revealed ? 0.7 : 1)
-        } else {
-          KeyCaps(pressed: scene.revealed)
-        }
+    } else if step == .launch {
+      let keys = Integrations.shared.shortcut.keycaps
+      let widths: [CGFloat] = keys.map { $0 == tr("Space bar") ? 124 : 52 }
+      var x = (bounds.width - widths.reduce(0, +) - CGFloat(keys.count - 1) * 8) / 2
+      for (i, key) in keys.enumerated() {
+        let cap = prompt.glass(CGRect(x: x, y: 113, width: widths[i], height: 54), 12)
+        cap.label(
+          key, CGRect(x: 1, y: 12, width: widths[i] - 2, height: 32), key.count > 5 ? 18 : 25,
+          .medium)
+        x += widths[i] + 8
       }
     }
-    .frame(width: 560, height: 280)
-    .accessibilityHidden(true)
-    .task(id: "\(step.rawValue)-\(replay)-\(reduce)") {
-      do { try await play() } catch { /* The next page owns the scene. */ }
-    }
-  }
-
-  private func tile(_ i: Int) -> some View {
-    let inside = scene.folder && (i == 1 || i == 4)
-    let miniature = inside && !scene.expanded
-    let hidden = !scene.titles[i].lowercased().contains(scene.query.lowercased()) && !scene.query.isEmpty
-    let dragging = i == 1 && scene.lifted
-    return Image(nsImage: Self.icons[i]).resizable().frame(width: 72, height: 72)
-      .overlay(alignment: .bottom) {
-        Text(scene.titles[i]).font(.system(size: 12, weight: .medium))
-          .lineLimit(1).minimumScaleFactor(0.72).frame(width: 96).shadow(radius: 2).offset(y: 14).opacity(miniature || dragging ? 0 : 1)
+    let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    motion.run(reduce ? 0 : 4) { [weak self] fraction in
+      guard self != nil else { return }
+      let time = fraction * 4
+      let reveal: CGFloat = step == .launch ? Motion.ease(max(0, min(1, (time - 0.55) / 0.82))) : 1
+      prompt.alphaValue = 1 - min(1, max(0, (time - 0.97) / 0.35))
+      search.alphaValue = reveal
+      for (i, dot) in dots.enumerated() {
+        let k = 1 - reveal * 0.62
+        dot.frame = CGRect(
+          center: CGPoint(x: 122.5 + fingers[i].x * k, y: 83 + fingers[i].y * k), 20, 20)
       }
-      .modifier(TourJiggle(active: scene.editing && !dragging && !reduce, index: i))
-      .scaleEffect(miniature ? 0.31 : dragging ? 1.15 : (scene.holding && i == 1 ? 0.9 : 1))
-      .opacity(hidden ? 0 : (scene.expanded && !inside ? 0.35 : 1))
-      .blur(radius: scene.expanded && !inside && !reduce ? 6 : 0)
-      .position(scene.position(i))
-      .zIndex(dragging ? 5 : inside || (scene.drop && i == 4) ? 3 : 0)
-  }
-
-  private func play() async throws {
-    func wait(_ ms: Int) async throws { try await Task.sleep(for: .milliseconds(ms)) }
-    func move(_ seconds: Double, _ change: () -> Void) {
-      withAnimation(.smooth(duration: seconds), change)
-    }
-    var start = TourScene()
-    start.rearranged = step == .folder
-    start.opening = step == .launch && !reduce
-    start.revealed = !start.opening
-    if reduce {
-      start.query = step == .search ? start.titles[4] : ""
-      start.rearranged = step == .organize || step == .folder
-      start.folder = step == .folder
-      start.expanded = start.folder
-      if step == .organize { start.cursor = TourScene.slot(3) }
-      scene = start
-      return
-    }
-    if step == .launch {
-      scene = start
-    } else {
-      move(0.32) { scene = start }
-    }
-    switch step {
-    case .launch:
-      try await wait(550)
-      move(0.82) { scene.revealed = true }
-      try await wait(420)
-      move(0.35) { scene.opening = false }
-    case .search:
-      try await wait(550)
-      let name = start.titles[4]
-      let count = min(5, name.count)
-      for part in 1...max(1, count) {
-        let text = String(name.prefix((name.count * part + count - 1) / max(count, 1)))
-        move(0.28) { scene.query = text }
-        try await wait(420)
+      let holding = step == .organize || step == .folder
+      let factor = Motion.ease(min(1, max(0, (time - 0.7) / 0.85)))
+      let expand = Motion.ease(min(1, max(0, (time - 2.4) / 0.6)))
+      scene.folder = step == .folder && time > 1.55
+      scene.rearranged = step == .folder || (step == .organize && time > 1.55)
+      scene.lifted = holding && time < 1.55
+      let from = TourScene.slot(step == .folder ? 3 : 1)
+      let to = TourScene.slot(step == .folder ? 4 : 3)
+      scene.cursor = CGPoint(x: mix(from.x, to.x, factor), y: from.y - 18 * sin(.pi * factor))
+      cursor.isHidden = !holding || time > 1.6
+      cursor.frame.origin = CGPoint(x: scene.cursor!.x + 12, y: scene.cursor!.y)
+      groupTitle.isHidden = !scene.folder || expand > 0.01
+      plate.isHidden = !scene.folder
+      plate.frame = CGRect(center: CGPoint(x: 380, y: 97), 64, 64).to(
+        CGRect(x: 145, y: 86, width: 270, height: 150), expand)
+      plate.cornerRadius = 16 + expand * 12
+      if step == .search {
+        scene.query = String(scene.titles[4].prefix(Int(time * 2)))
+        text.stringValue = scene.query.isEmpty ? tr("Search") : scene.query
       }
-    case .organize, .folder:
-      let arrange = step == .organize
-      let origin = TourScene.slot(arrange ? 1 : 3)
-      let destination = TourScene.slot(arrange ? 3 : 4)
-      try await wait(430)
-      scene.cursor = CGPoint(x: origin.x - 58, y: 180)
-      move(0.48) { scene.cursor = origin }
-      try await wait(520)
-      move(0.18) { scene.holding = true }
-      try await wait(570)
-      move(0.2) { scene.editing = true; scene.lifted = true }
-      try await wait(360)
-      move(0.55) { scene.cursor = CGPoint(x: (origin.x + destination.x)/2, y: 73) }
-      try await wait(420)
-      move(0.55) { scene.cursor = destination; scene.rearranged = true }
-      try await wait(530)
-      if !arrange {
-        move(0.18) { scene.drop = true }
-        try await wait(340)
-      }
-      move(0.38) {
-        scene.holding = false; scene.lifted = false; scene.cursor = nil
-        scene.editing = false; scene.folder = !arrange
-      }
-      if !arrange {
-        try await wait(620)
-        move(0.52) { scene.expanded = true }
-      }
-    default: break
-    }
-  }
-}
-
-private struct TourJiggle: ViewModifier {
-  let active: Bool
-  let index: Int
-  func body(content: Content) -> some View {
-    if active {
-      TimelineView(.animation(minimumInterval: 1.0 / 30)) { time in
-        let angle = sin(time.date.timeIntervalSinceReferenceDate * 33 + Double(index)) * 2.4
-        content.rotationEffect(.degrees(angle))
-      }
-    } else { content }
-  }
-}
-
-struct FingerPad: View {
-  let progress: Double
-  var body: some View {
-    ZStack {
-      RoundedRectangle(cornerRadius: 21).fill(.thinMaterial)
-        .stroke(.white.opacity(0.38), lineWidth: 1)
-      ForEach(0..<4, id: \.self) { i in
-        let p = [CGPoint(x: -50, y: -34), CGPoint(x: 6, y: -47),
-                 CGPoint(x: 63, y: -25), CGPoint(x: -68, y: 50)][i]
-        Circle().fill(.white.opacity(0.9)).frame(width: 20, height: 20)
-          .shadow(color: .black.opacity(0.14), radius: 3)
-          .offset(x: p.x * (1 - progress * 0.62), y: p.y * (1 - progress * 0.62))
-      }
-    }.frame(width: 245, height: 166)
-  }
-}
-
-struct KeyCaps: View {
-  let pressed: Bool
-  var body: some View {
-    HStack(spacing: 8) {
-      ForEach(Integrations.shared.shortcut.keycaps, id: \.self) { label in
-        Text(label).font(.system(size: 25, weight: .medium)).lineLimit(1).minimumScaleFactor(0.52)
-          .frame(width: label == tr("Space bar") ? 124 : 52, height: 54)
-          .background(.regularMaterial, in: .rect(cornerRadius: 12))
-          .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.25)))
-      }
-    }.scaleEffect(pressed ? 0.9 : 1)
-  }
-}
-
-struct DockPicker: View {
-  @ObservedObject var board: Board
-  @Environment(\.accessibilityReduceMotion) private var reduce
-  private static let icons = ["Mail", "Photos", "Music", "Notes"].map {
-    NSWorkspace.shared.icon(forFile: "/System/Applications/\($0).app")
-  }
-  var body: some View {
-    VStack(spacing: 30) {
-      HStack(spacing: 3) {
-        ForEach(0..<5, id: \.self) { i in
-          if i == 2 {
-            Image(nsImage: board.iconChoice.image).resizable().frame(width: 78, height: 78)
-              .id(board.iconChoice).transition(reduce ? .opacity : .scale(scale: 0.84).combined(with: .opacity))
-          } else {
-            Image(nsImage: Self.icons[i < 2 ? i : i - 1]).resizable().frame(width: 72, height: 72)
-          }
-        }
-      }.padding(8).glassEffect(.regular, in: .rect(cornerRadius: 28))
-        .animation(.smooth(duration: 0.3), value: board.iconChoice).accessibilityHidden(true)
-      HStack(spacing: 14) {
-        ForEach(RocketIcon.allCases, id: \.self) { icon in
-          let selected = icon == board.iconChoice
-          Button { board.chooseIcon(icon) } label: {
-            VStack(spacing: 4) {
-              Image(nsImage: icon.image).resizable().frame(width: 68, height: 68)
-              Text(icon.title).font(.callout).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
-            }.frame(width: 105, height: 108).background {
-              RoundedRectangle(cornerRadius: 16).fill(.white.opacity(selected ? 0.1 : 0))
-                .stroke(selected ? Color.accentColor : .clear, lineWidth: 2)
-            }.contentShape(Rectangle())
-          }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-        }
+      for (i, v) in icons.enumerated() {
+        let inside = scene.folder && (i == 1 || i == 4)
+        let pos = scene.position(i)
+        let p =
+          inside
+          ? CGPoint(x: mix(pos.x, i == 1 ? 228 : 332, expand), y: mix(pos.y, 157, expand)) : pos
+        v.frame = CGRect(center: p, 94, 86)
+        let k = inside ? mix(0.33, 1, expand) : 1
+        v.subviews[0].frame = CGRect(center: CGPoint(x: 47, y: 32), 64 * k, 64 * k)
+        v.subviews[1].alphaValue = k < 1 ? 0 : 1
+        let visible =
+          scene.query.isEmpty || scene.titles[i].lowercased().contains(scene.query.lowercased())
+        v.alphaValue = visible ? (reveal) : 0
+        if holding { v.jiggle(!reduce && time > 0.45 && time < 1.65, i) }
+        if scene.folder && !inside { v.blur(expand * 8) }
       }
     }
   }
+  required init?(coder: NSCoder) { fatalError() }
 }

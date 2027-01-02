@@ -1,5 +1,5 @@
 import Combine
-import SwiftUI
+import AppKit
 
 final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
 @MainActor final class Controller: NSObject, NSApplicationDelegate {
@@ -98,8 +98,8 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     backdrop.frame = container.bounds
     backdrop.autoresizingMask = [.width, .height]
     container.addSubview(backdrop)
-    let host = NSHostingView(rootView: LocalizedRoot(content: Screen(b: b)))
-    host.sizingOptions = []
+    let host = LauncherView(b)
+
     host.frame = container.bounds
     host.autoresizingMask = [.width, .height]
     container.addSubview(host)
@@ -318,6 +318,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       guard !b.cleaning, b.pinchEnabled, tracking == nil, inward != b.visible, b.drag == nil else {
         return
       }
+      b.entrance.stop()
       tracking = (device, inward)
       if inward { show() }
     case .progress(let value):
@@ -427,13 +428,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   func animate(opening: Bool, settling: Bool = false) {
     // Only the cells travel. The live material and fixed controls crossfade in place.
     let duration = b.reduce ? 0.14 : (settling ? 0.19 : (opening ? 0.38 : 0.29))
-    let movement: Animation =
-      settling
-      ? .easeOut(duration: duration)
-      : opening
-        ? .timingCurve(0.18, 0.69, 0.22, 1, duration: duration)
-        : .timingCurve(0.43, 0, 0.8, 0.45, duration: duration)
-    withAnimation(movement) { b.entrance.spread = opening || b.reduce ? 0 : 1 }
+    b.entrance.animate(to: opening || b.reduce ? 0 : 1, duration: duration, settling: settling)
     NSAnimationContext.runAnimationGroup { context in
       context.duration = duration
       context.timingFunction =

@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 
 extension CompactModel {
   func ordered(_ ids: [String], key: String) -> [String] {
@@ -45,61 +45,5 @@ extension CompactModel {
     text = previous.0
     list = previous.1
     editing = previous.2
-  }
-}
-
-struct CompactActions: ViewModifier {
-  @ObservedObject var m: CompactModel
-  let id: String
-  let group: Int?
-  var preview = false
-  @GestureState private var offset = CGSize.zero
-
-  func body(content: Content) -> some View {
-    content
-      .contentShape(Rectangle())
-      .onTapGesture { if !m.editing { m.launch(id) } }
-      .simultaneousGesture(
-        LongPressGesture(minimumDuration: 0.55, maximumDistance: 5)
-          .onEnded { _ in m.editing = true }
-      )
-      .simultaneousGesture(
-        DragGesture(minimumDistance: 5, coordinateSpace: .global)
-          .updating($offset) { value, state, _ in
-            if m.editing { state = value.translation }
-          }
-          .onEnded { value in
-            withAnimation(m.b.motion) {
-              m.reorder(id, group: group, translation: value.translation)
-            }
-          }
-      )
-      .accessibilityAddTraits(.isButton)
-      .accessibilityAction { if !m.editing { m.launch(id) } }
-      .contextMenu {
-        if let tile = m.lib.catalog[id] {
-          Button(m.editing ? tr("Done") : tr("Edit Apps")) { m.editing.toggle() }
-          Button(tr("Show in Finder")) {
-            m.b.close()
-            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: id)])
-          }
-          if Cleaner.allowed(tile) {
-            Divider()
-            Button(tr("Uninstall…"), role: .destructive) { m.b.review(tile) }
-          }
-        }
-      }
-      .overlay(alignment: .topLeading) {
-        if !preview, m.editing, let tile = m.lib.catalog[id], Cleaner.allowed(tile) {
-          Button {
-            m.b.review(tile)
-          } label: {
-            Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-              .frame(width: 19, height: 19).background(.regularMaterial, in: Circle())
-              .contentShape(Circle())
-          }.buttonStyle(.plain).accessibilityLabel(String(format: tr("Uninstall %@"), tile.name))
-        }
-      }
-      .offset(offset).zIndex(offset == .zero ? 0 : 2)
   }
 }

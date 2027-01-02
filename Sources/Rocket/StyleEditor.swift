@@ -1,97 +1,107 @@
-import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
-struct StyleEditor: View {
-  @ObservedObject var b: Board
-  let tile: Tile
-  @State private var style: TileStyle
-  @State private var name: String
-  @State private var aliases: String
-  @State private var failed = false
-
-  init(b: Board, tile: Tile) {
-    self.b = b
+@MainActor final class StyleEditor: Surface {
+  let b: Board, tile: Tile
+  var style: TileStyle
+  let name = NSTextField(), aliases = NSTextField()
+  let preview = Surface()
+  init(_ board: Board, _ tile: Tile) {
+    self.b = board
     self.tile = tile
-    let current = b.layout.styles[tile.id] ?? TileStyle()
-    _style = State(initialValue: current)
-    _name = State(initialValue: current.name ?? "")
-    _aliases = State(initialValue: current.aliases.joined(separator: ", "))
+    style = board.layout.styles[tile.id] ?? TileStyle()
+    super.init(frame: .zero)
+    name.stringValue = style.name ?? ""
+    name.placeholderString = tile.name
+    aliases.stringValue = style.aliases.joined(separator: ", ")
+    aliases.placeholderString = "Mail, Email, Inbox"
   }
-
-  var body: some View {
-    VStack(spacing: 18) {
-      if tile.folder {
-        Icon(tile: tile, side: 96, lib: b.library, previewTint: style.tint)
-        HStack(spacing: 9) {
-          ForEach(TileStyle.colors.indices, id: \.self) { i in
-            Button {
-              withAnimation(.easeInOut(duration: 0.16)) { style.tint = i }
-            } label: {
-              Circle().fill(i == 0 ? .white.opacity(0.18) : TileStyle.colors[i])
-                .frame(width: 25, height: 25).overlay {
-                  if i == 0 { Image(systemName: "slash.circle") }
-                  if style.tint == i { Circle().stroke(.white, lineWidth: 2).padding(-3) }
-                }
-            }.accessibilityLabel(String(i)).accessibilityAddTraits(
-              style.tint == i ? .isSelected : [])
-          }
-        }.buttonStyle(.plain)
-      } else {
-        if let image = style.image {
-          Image(nsImage: image).resizable().scaledToFit().frame(width: 88, height: 88)
-        } else if b.layout.styles[tile.id]?.png != nil {
-          Image(nsImage: NSWorkspace.shared.icon(forFile: tile.id)).resizable().frame(
-            width: 88, height: 88)
-        } else {
-          Icon(tile: tile, side: 88, lib: b.library)
+  required init?(coder: NSCoder) { fatalError() }
+  var lastSize = CGSize.zero
+  override func layout() {
+    super.layout()
+    guard lastSize != bounds.size, bounds.height > 180 else { return }
+    lastSize = bounds.size
+    let w = bounds.width
+    put(preview, CGRect(x: w / 2 - 50, y: 20, width: 100, height: 100))
+    showPreview()
+    if tile.folder {
+      for (i, color) in TileStyle.colors.enumerated() {
+        let v = button(
+          i == 0 ? "×" : "", CGRect(x: w / 2 - 170 + CGFloat(i) * 34, y: 130, width: 29, height: 29)
+        ) { [weak self] in
+          self?.style.tint = i
+          self?.showPreview()
         }
-        Button(tr("Choose Image…", "이미지 선택…"), action: choose).buttonStyle(.glass)
-        if failed {
-          Text(tr("Unable to load image", "이미지를 불러올 수 없습니다")).foregroundStyle(.secondary)
-        }
-        VStack(alignment: .leading) {
-          Text(tr("Display Name", "표시 이름")).font(.headline)
-          TextField(tile.name, text: $name)
-          Text(tr("Search Aliases", "검색 별칭")).font(.headline).padding(.top, 8)
-          TextField("Mail, Email, Inbox", text: $aliases)
-        }.textFieldStyle(.roundedBorder)
+        v.isBordered = false
+        v.wantsLayer = true
+        v.layer?.cornerRadius = 14
+        v.layer?.backgroundColor = color.cgColor
+        v.setAccessibilityLabel("\(i+1)")
       }
-      Divider()
-      HStack {
-        Button(tr("Reset", "재설정")) {
-          style = TileStyle()
-          name = ""
-          aliases = ""
-          failed = false
-        }
-        Spacer()
-        Button(tr("Cancel")) { b.customizing = nil }
-        Button(tr("Done", "완료")) {
-          let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
-          style.name = value.isEmpty || value == tile.name ? nil : String(value.prefix(64))
-          style.aliases = aliases.split(whereSeparator: { ",，、".contains($0) })
-            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64)) }
-            .filter { !$0.isEmpty }.prefix(24).map { $0 }
-          b.update { $0.styles[tile.id] = style == TileStyle() ? nil : style }
-          b.customizing = nil
-        }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
-      }.buttonStyle(.glass)
-    }.padding(24).frame(width: 420)
-      .glassEffect(.regular.tint(.black.opacity(0.36)), in: .rect(cornerRadius: 30))
+    } else {
+      button(tr("Choose Image…"), CGRect(x: w / 2 - 100, y: 128, width: 200, height: 32)) {
+        [weak self] in self?.choose()
+      }
+      label(
+        tr("Display Name"), CGRect(x: 32, y: 176, width: w - 64, height: 22), 14, .semibold,
+        .natural)
+      put(name, CGRect(x: 32, y: 201, width: w - 64, height: 30))
+      label(
+        tr("Search Aliases"), CGRect(x: 32, y: 248, width: w - 64, height: 22), 14, .semibold,
+        .natural)
+      put(aliases, CGRect(x: 32, y: 273, width: w - 64, height: 30))
+    }
+    let y = bounds.height - 60
+    button(tr("Reset"), CGRect(x: 25, y: y, width: 114, height: 34)) { [weak self] in
+      self?.style = TileStyle()
+      self?.name.stringValue = ""
+      self?.aliases.stringValue = ""
+      self?.showPreview()
+    }
+    button(tr("Cancel"), CGRect(x: w - 265, y: y, width: 112, height: 34)) { [b] in
+      b.customizing = nil
+    }
+    button(tr("Done"), CGRect(x: w - 143, y: y, width: 116, height: 34)) { [weak self] in
+      self?.save()
+    }.keyEquivalent = "\r"
   }
-
-  private func choose() {
-    guard let window = NSApp.keyWindow else { return }
+  func showPreview() {
+    preview.clearViews()
+    if tile.folder {
+      let art = preview.put(Artwork(tile, b.library), preview.bounds)
+      art.plate.tintColor =
+        style.tint == 0 ? nil : TileStyle.colors[style.tint].withAlphaComponent(0.42)
+    } else {
+      let image = style.image ?? NSWorkspace.shared.icon(forFile: tile.id)
+      preview.put(NSImageView(image: image), preview.bounds).imageScaling =
+        .scaleProportionallyUpOrDown
+    }
+  }
+  func choose() {
+    guard let window else { return }
     let panel = NSOpenPanel()
     panel.allowedContentTypes = [.image]
-    panel.beginSheetModal(for: window) { response in
-      guard response == .OK, let url = panel.url else { return }
+    panel.beginSheetModal(for: window) { [weak self] result in
+      guard result == .OK, let url = panel.url, let self else { return }
       if let png = TileStyle.load(url) {
-        style.png = png
-        failed = false
+        self.style.png = png
+        self.showPreview()
       } else {
-        failed = true
+        let alert = NSAlert()
+        alert.messageText = tr("Unable to load image")
+        alert.beginSheetModal(for: window)
       }
     }
+  }
+  func save() {
+    let value = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    style.name = value.isEmpty || value == tile.name ? nil : String(value.prefix(64))
+    style.aliases = Array(
+      aliases.stringValue.split(whereSeparator: { ",，、".contains($0) }).map {
+        String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+      }.filter { !$0.isEmpty }.prefix(24))
+    b.update { $0.styles[tile.id] = style == TileStyle() ? nil : style }
+    b.customizing = nil
   }
 }

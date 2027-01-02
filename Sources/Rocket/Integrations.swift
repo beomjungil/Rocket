@@ -1,5 +1,6 @@
+import Combine
 import Carbon
-import SwiftUI
+import AppKit
 
 struct LauncherShortcut: Codable, Equatable {
   let code: UInt32
@@ -210,48 +211,5 @@ struct CornerDwell {
   private func poll() {
     let paths = Set(NSWorkspace.shared.runningApplications.compactMap { $0.bundleURL?.path })
     if paths != running { running = paths }
-  }
-}
-
-struct ShortcutSettings: View {
-  @ObservedObject private var input = Integrations.shared
-  var body: some View {
-    LabeledContent(tr("Record Shortcut")) {
-      HStack {
-        Button(input.recording ? tr("Press a shortcut…", "단축키를 누르세요…") : input.shortcutTitle) {
-          input.recording.toggle()
-        }.help(tr("Record Shortcut", "단축키 기록"))
-        Button(tr("Reset", "재설정")) {
-          input.recording = false
-          input.register(.standard)
-        }.disabled(input.shortcut == .standard && !input.recording && input.registered)
-      }
-    }.onDisappear { input.recording = false }
-      if input.failed {
-        Text(tr("Shortcut unavailable", "사용할 수 없는 단축키입니다")).foregroundStyle(.orange)
-      }
-      Picker(tr("Hot Corner", "핫 코너"), selection: $input.corner) {
-        ForEach(HotCorner.allCases, id: \.self) { Text($0.title).tag($0) }
-      }
-  }
-}
-
-struct IndicatorSettings: View {
-  @ObservedObject private var status = AppStatus.shared
-  var body: some View {
-      Toggle(tr("Show running apps", "실행 중인 앱 표시"), isOn: $status.showRunning)
-  }
-}
-
-struct AppIndicators: View {
-  let path: String
-  @ObservedObject private var status = AppStatus.shared
-  var body: some View {
-    GeometryReader { geo in
-      if status.running.contains(path) {
-        Circle().fill(.white).frame(width: 5, height: 5).shadow(radius: 1)
-          .position(x: geo.size.width / 2, y: geo.size.height - 2)
-      }
-    }.allowsHitTesting(false)
   }
 }

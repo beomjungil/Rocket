@@ -1,3 +1,4 @@
+import Combine
 import AppKit
 
 struct Tile: Identifiable, Codable, Equatable {

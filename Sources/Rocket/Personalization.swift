@@ -1,5 +1,5 @@
 import ImageIO
-import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 
 struct GridAppearance: Codable, Equatable {
@@ -18,8 +18,8 @@ struct TileStyle: Codable, Equatable {
   var aliases: [String] = []
   var png: Data?
   var tint: Int = 0
-  static let colors: [Color] = [
-    .clear, .red, .orange, .yellow, .green, .teal, .blue, .indigo, .purple, .pink,
+  static let colors: [NSColor] = [
+    .clear, .red, .orange, .yellow, .green, .systemTeal, .blue, .systemIndigo, .purple, .systemPink,
   ]
   var valid: Bool {
     Self.colors.indices.contains(tint)
