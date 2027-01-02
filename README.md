@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/beomjungil/Rocket/releases/latest"><strong>Download for Mac</strong></a>
   · <a href="#quick-start">Quick start</a>
-  · <a href="#contributing">Contribute</a>
+  · <a href="#report-an-issue">Report an issue</a>
 </p>
 
 <p align="center">macOS 26 or later · Apple silicon</p>
@@ -67,49 +67,10 @@ Automatic checks and automatic installation are both off by default. Turn on aut
 
 Rocket follows the language macOS selects for the app. To choose a different one, open Rocket, press **⌘ ,**, and select **Language**. The change takes effect immediately and persists across launches. Choose **System Default** to follow macOS again. The language setting leaves app names, custom folder names, and system settings untouched.
 
-## Contributing
+## Report an issue
 
-[Report a bug](https://github.com/beomjungil/Rocket/issues/new) with your macOS version, Mac model, steps to reproduce, and what you expected to happen. For animation issues, a short recording helps. Crop or hide personal information first.
+1. [Search existing issues](https://github.com/beomjungil/Rocket/issues?q=is%3Aissue) to see whether someone has reported the same problem. If you find a match, add any new details there.
+2. [Open a new issue](https://github.com/beomjungil/Rocket/issues/new) and give it a short, specific title.
+3. Include your Rocket version, macOS version, and Mac model. List the steps to reproduce the problem, what you expected, and what happened instead.
 
-### Run a local build
-
-You'll need Xcode with Swift 6.2 or later and the macOS 26 SDK or later. Fork the repository, then replace YOUR-USERNAME with your GitHub username.
-
-```sh
-git clone https://github.com/YOUR-USERNAME/Rocket.git
-cd Rocket
-git switch -c improve-folder-navigation
-swift test
-./build.sh
-open Rocket.app
-```
-
-Quit any installed copy before opening the local build. Both builds share preferences and the global shortcut. Swift Package Manager downloads the pinned Sparkle framework. The build script signs the app locally, so development doesn't require a Developer ID certificate.
-
-### Find your way around
-
-| Area | Start here |
-| --- | --- |
-| Dock activation, window focus, and transitions | [main.swift](Sources/Rocket/main.swift) and [OpeningFocus.swift](Sources/Rocket/OpeningFocus.swift) |
-| Grid, folders, and search | [Grid.swift](Sources/Rocket/Grid.swift), [Screen.swift](Sources/Rocket/Screen.swift), and [State.swift](Sources/Rocket/State.swift) |
-| Trackpad gestures | [Pinch.swift](Sources/Rocket/Pinch.swift) |
-| App discovery and removal | [Library.swift](Sources/Rocket/Library.swift) and [Cleaner.swift](Sources/Rocket/Cleaner.swift) |
-
-### Improve a translation
-
-Find your language in [Localizations](Localizations) and edit the values in `Localizable.strings`. Keep the English keys, line breaks, and `%@` placeholders intact. If you add a new string, include it in every language and run `swift test` to check coverage. Use `./build.sh` to package the translations, then verify the change in Rocket.
-
-### Submit a pull request
-
-1. Keep the change focused. Add a regression test in [RocketTests](Tests/RocketTests/RocketTests.swift) when fixing a bug.
-2. Run `swift test` and try the affected workflow in the built app. For focus changes, test both a cold launch and repeated Dock clicks. For gesture changes, reverse a pinch midway and check that the grid follows your fingers.
-3. Open a pull request against `main`. Describe the user-visible change, link any related issue, and list what you tested. Include before-and-after screenshots or a recording for visual changes.
-
-<details>
-<summary>Packaging a release</summary>
-
-Install [uv](https://docs.astral.sh/uv/). Set `SIGN_IDENTITY` to your Developer ID Application identity and `NOTARY_PROFILE` to the name of a notarytool Keychain profile. Run `./scripts/release.sh` on Apple silicon to build and sign the DMG, submit it to Apple, staple the ticket, and verify the image. The release script also needs the Sparkle signing key in Keychain under the bundle identifier. Without a notarization profile, it produces a signed, unnotarized image only.
-
-For each update, increment both version fields in `build.sh`. Publish the final DMG and signed `.build/appcast.xml` together in the latest GitHub release, tagged `v<short version>`. Keep both asset names intact. The app checks the signature of the feed and the archive before extraction. Forks should use their own feed URL, bundle identifier and public key.
-
-</details>
+For gesture or animation issues, a short screen recording helps. Hide any personal information before uploading it.
