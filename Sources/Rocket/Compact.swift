@@ -5,6 +5,7 @@ private let W: CGFloat = 344
 private let H: CGFloat = 586
 
 @MainActor final class CompactModel: ObservableObject {
+  static let folderRowHeight: CGFloat = 498 / 4
   let b: Board
   let storage: UserDefaults
   var groupKeys: [String] = []
@@ -179,6 +180,11 @@ extension Controller {
     let place = CompactPlacement(
       screen: screen.frame, visible: screen.visibleFrame, edge: dockEdge, point: dockPoint,
       corner: openingCorner)
+    if let existing = panel.contentView as? CompactPanel, existing.canReuse(place) {
+      panel.setFrame(place.frame, display: false)
+      existing.reopen(place)
+      return
+    }
     let host = CompactPanel(compactModel, place)
     panel.appearance = nil
     panel.setFrame(place.frame, display: false)
@@ -253,7 +259,34 @@ extension Controller {
 
 @MainActor final class CompactPanel: Surface {
   let model: CompactModel
-  let placement: CompactPlacement
+  private(set) var placement: CompactPlacement
+  private let language = RocketLanguage.current
+  private let created = Date()
+  private let styles: [String: TileStyle]
+  private let catalog: [String: Tile]
+  func canReuse(_ place: CompactPlacement) -> Bool {
+    place.frame.size == placement.frame.size && language === RocketLanguage.current
+      && Calendar.current.isDateInToday(created) && styles == model.lib.styles
+      && catalog == model.lib.catalog
+  }
+  func reopen(_ place: CompactPlacement) {
+    placement = place
+    motion.stop()
+    if let i = active, groups.indices.contains(i) {
+      if let scroll = currentScroll {
+        for cell in cells[i] { groups[i].addSubview(cell) }
+        scroll.removeFromSuperview()
+        currentScroll = nil
+      }
+      position(i, 0, 0)
+    }
+    active = nil
+    progress = 0
+    showingList = nil
+    scale(model.b.entrance.spread)
+    render()
+    focus()
+  }
   let panel = NSGlassEffectView()
   let body = Surface()
   let header = Surface()
@@ -273,6 +306,9 @@ extension Controller {
   private lazy var emptyResults = document.label(
     tr("No matching apps"), CGRect(x: 0, y: 48, width: 304, height: 22))
   private var resultIDs: [String]?
+  private var displayedSelection: String?
+  private var visibleRange = 0..<0
+  private var observingList = false
   weak var listButton: ActionButton?
   var headerKey = ""
   var scheduled = false
@@ -280,11 +316,16 @@ extension Controller {
   var currentScroll: NSScrollView?
   init(_ m: CompactModel, _ placement: CompactPlacement) {
     self.model = m
+    styles = m.lib.styles
+    catalog = m.lib.catalog
     self.placement = placement
     super.init(frame: CGRect(origin: .zero, size: placement.frame.size))
     addSubview(panel)
-    panel.cornerRadius = 36
+    panel.frame = bounds.insetBy(dx: 16, dy: 16)
+    panel.bounds = CGRect(x: 0, y: 0, width: W, height: H)
+    panel.cornerRadius = 36 * placement.scale
     panel.contentView = body
+    body.frame = panel.bounds
     body.put(content, CGRect(x: 0, y: 0, width: W, height: H))
     body.put(results, content.frame)
     body.put(header, CGRect(x: 0, y: 0, width: W, height: 67))
@@ -300,12 +341,11 @@ extension Controller {
     let target = bounds.insetBy(dx: 16, dy: 16)
     let k = 1 - 0.82 * t
     let anchor = placement.anchor
-    panel.frame = CGRect(
-      x: 16 + target.width * anchor.x * (1 - k), y: 16 + target.height * anchor.y * (1 - k),
-      width: target.width * k, height: target.height * k)
-    panel.bounds = CGRect(x: 0, y: 0, width: W, height: H)
-    body.frame = panel.bounds
-    panel.cornerRadius = 36 * placement.scale * k
+    // Keep AppKit at final backing resolution throughout the Dock animation.
+    var transform = CATransform3DMakeScale(k, k, 1)
+    transform.m41 = (target.minX + target.width * anchor.x) * (1 - k)
+    transform.m42 = (target.minY + target.height * anchor.y) * (1 - k)
+    layer?.sublayerTransform = transform
   }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
@@ -369,6 +409,13 @@ extension Controller {
     query.superview?.subviews.last?.isHidden = m.text.isEmpty
     if m.all {
       if resultIDs != m.matches { updateList() }
+      if displayedSelection != m.selectedID {
+        displayedSelection = m.selectedID
+        if let id = m.selectedID, let index = m.matches.firstIndex(of: id) {
+          document.scrollToVisible(CGRect(x: 0, y: index * 53, width: 304, height: 52))
+        }
+      }
+      displayVisibleRows()
     } else if groupIDs != m.groups.map({ $0.1 }) {
       groupIDs = m.groups.map { $0.1 }
       motion.stop()
@@ -399,6 +446,13 @@ extension Controller {
           scroll.removeFromSuperview()
           currentScroll = nil
         }
+        if m.folder != nil && cells[i].count < m.groups[i].1.count {
+          for j in cells[i].count..<m.groups[i].1.count {
+            let extra = cell(m.groups[i].1[j], i, true)
+            group.addSubview(extra)
+            cells[i].append(extra)
+          }
+        }
         let start = progress
         let end: CGFloat = m.folder == nil ? 0 : 1
         motion.run(m.b.reduce ? 0 : 0.36) { [weak self] t in
@@ -407,8 +461,12 @@ extension Controller {
           self.position(i, self.progress, scrollY * (1 - Motion.ease(t)))
           if t == 1 && end == 1 && self.cells[i].count > 12 {
             let doc = group.scrollBody(
-              group.bounds, height: CGFloat((self.cells[i].count + 2) / 3) * 110 + 14)
-            for c in self.cells[i] { doc.addSubview(c) }
+              group.bounds,
+              height: CGFloat((self.cells[i].count + 2) / 3) * CompactModel.folderRowHeight)
+            for c in self.cells[i] {
+              c.alphaValue = 1
+              doc.addSubview(c)
+            }
             self.currentScroll = doc.enclosingScrollView
           }
         }
@@ -424,12 +482,15 @@ extension Controller {
       }
       return
     }
+    updateRowSelection()
+  }
+  private func updateRowSelection() {
+    let m = model
     for row in rows {
       let chosen = row.tile.id == m.selectedID
       row.update(m.b, editing: m.editing, selected: chosen)
       if chosen {
         row.fill(.controlAccentColor.withAlphaComponent(0.22), 12)
-        row.scrollToVisible(row.bounds)
       }
     }
   }
@@ -468,10 +529,33 @@ extension Controller {
   private func updateList() {
     let ids = model.matches
     resultIDs = ids
-    var remaining = Dictionary(uniqueKeysWithValues: rows.map { ($0.tile.id, $0) })
     document.frame.size.height = max(495, CGFloat(ids.count) * 53)
     emptyResults.isHidden = !ids.isEmpty
-    rows = ids.enumerated().map { i, id in
+    visibleRange = 0..<0
+    displayedSelection = nil
+    document.scroll(.zero)
+    if !observingList, let clip = document.enclosingScrollView?.contentView {
+      observingList = true
+      clip.postsBoundsChangedNotifications = true
+      NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: clip)
+        .receive(on: DispatchQueue.main).sink { [weak self] _ in
+          guard let self, self.model.all, self.displayVisibleRows() else { return }
+          self.updateRowSelection()
+        }.store(in: &bag)
+    }
+  }
+  // Materialize the viewport and two rows on either side, even for large libraries.
+  @discardableResult private func displayVisibleRows() -> Bool {
+    guard let ids = resultIDs else { return false }
+    let top = document.enclosingScrollView?.contentView.bounds.minY ?? 0
+    let first = min(ids.count, max(0, Int(floor(top / 53)) - 2))
+    let last = min(ids.count, max(first, Int(ceil((top + 495) / 53)) + 2))
+    let range = first..<last
+    if visibleRange == range && rows.count == range.count { return false }
+    visibleRange = range
+    var remaining = Dictionary(uniqueKeysWithValues: rows.map { ($0.tile.id, $0) })
+    rows = range.map { i in
+      let id = ids[i]
       let row = remaining.removeValue(forKey: id) ?? cell(id, nil)
       if row.superview == nil {
         row.list = true
@@ -484,7 +568,7 @@ extension Controller {
       return row
     }
     remaining.values.forEach { $0.removeFromSuperview() }
-    document.scroll(.zero)
+    return true
   }
   func buildGroups() {
     let m = model
@@ -511,7 +595,7 @@ extension Controller {
       caption.isBordered = false
       labels.append(caption)
       cells.append(
-        item.1.enumerated().map { j, id in
+        item.1.prefix(7).enumerated().map { j, id in
           let c = cell(id, i, item.1.count > 4 && j >= 3)
           group.addSubview(c)
           return c
@@ -534,18 +618,27 @@ extension Controller {
       }
     }
     for (j, c) in items.enumerated() {
+      // Only four miniatures fit in the fourth slot. Keep the remaining
+      // rows out of the preview, including the last frames of a collapse.
+      let extra = j >= 7
+      let reveal = max(0, min(1, (t - 0.76) / 0.24))
+      c.isHidden = extra && reveal == 0
+      if c.isHidden { continue }
       let mini = items.count > 4 && j >= 3
       let dx = mini ? CGFloat((j - 3) % 2) * 28 + 16 : CGFloat(j % 2) * 62 - 31
       let dy = mini ? CGFloat((j - 3) / 2) * 28 + 16 : CGFloat(j / 2) * 59 - 29.5
       let side: CGFloat = mini ? 30 : 61
-      let x = mix(72 + dx, 154 + CGFloat(j % 3 - 1) * 96, t)
-      let y = mix(68.5 + dy, CGFloat(j / 3) * 110 + 57 - offset, t)
-      c.side = mix(side, 70, t)
-      c.showLabel = t > 0
+      let finalX = 154 + CGFloat(j % 3 - 1) * 96
+      let finalY = CGFloat(j / 3) * CompactModel.folderRowHeight + 53 - offset
+      let x = extra ? finalX : mix(72 + dx, finalX, t)
+      let y = extra ? finalY * group.bounds.height / 498 : mix(68.5 + dy, finalY, t)
+      c.side = extra ? 70 : mix(side, 70, t)
+      let fits = y + 48 <= group.bounds.height
+      c.alphaValue = extra ? (fits ? reveal : 0) : 1
+      c.showLabel = reveal > 0
       c.frame = CGRect(
-        center: CGPoint(x: x, y: y + (t > 0 ? 9 : 0)), mix(side, 94, t), mix(side, 100, t))
-      c.caption.alphaValue = t
-      c.isHidden = j >= 7 && t == 0
+        center: CGPoint(x: x, y: y + (c.showLabel ? 9 : 0)), mix(side, 94, t), mix(side, 100, t))
+      c.caption.alphaValue = reveal
       c.needsLayout = true
     }
   }

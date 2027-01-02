@@ -16,7 +16,8 @@ extension CompactModel {
     let step =
       columns == 1
       ? CGSize(width: 1, height: 53)
-      : columns == 2 ? CGSize(width: 62, height: 59) : CGSize(width: 96, height: 110)
+      : columns == 2
+        ? CGSize(width: 62, height: 59) : CGSize(width: 96, height: Self.folderRowHeight)
     let column = min(
       columns - 1, max(0, from % columns + Int((translation.width / step.width).rounded())))
     let row = max(0, from / columns + Int((translation.height / step.height).rounded()))

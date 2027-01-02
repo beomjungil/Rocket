@@ -102,7 +102,7 @@ extension Library {
   }
 }
 @MainActor final class Artwork: Surface {
-  let plate = NSGlassEffectView()
+  lazy var plate = NSGlassEffectView()
   let pieces = Surface()
   var images = [NSImageView]()
   var folder = false
@@ -144,8 +144,8 @@ extension Library {
   let art: Artwork
   let tile: Tile
   let caption: NSTextField
-  let cross = ActionButton("×", {})
-  let badge = NSTextField(labelWithString: "")
+  private var cross: ActionButton?
+  private(set) var badge: NSTextField?
   var activate: () -> Void = {}
   var hold: () -> Void = {}
   var move: ((CGPoint, CGSize, Bool) -> Void)?
@@ -165,8 +165,6 @@ extension Library {
     super.init(frame: .zero)
     addSubview(art)
     addSubview(caption)
-    addSubview(cross)
-    addSubview(badge)
     caption.lineBreakMode = .byTruncatingTail
     caption.font = .systemFont(ofSize: min(15, max(12, size * 0.132)), weight: .medium)
     caption.alignment = .center
@@ -176,16 +174,6 @@ extension Library {
     shade.shadowBlurRadius = 3
     shade.shadowOffset = NSSize(width: 0, height: -1)
     caption.shadow = shade
-    cross.isHidden = true
-    cross.isBordered = false
-    cross.wantsLayer = true
-    cross.layer?.backgroundColor = NSColor.darkGray.cgColor
-    cross.layer?.cornerRadius = 11
-    cross.contentTintColor = .white
-    cross.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: tr("Uninstall…"))
-    cross.setAccessibilityLabel(String(format: tr("Uninstall %@"), tile.name))
-    cross.run = { b.review(tile) }
-    badge.alignment = .center
     setAccessibilityElement(true)
     setAccessibilityRole(.button)
     setAccessibilityLabel(caption.stringValue)
@@ -194,23 +182,46 @@ extension Library {
   func update(_ b: Board, editing: Bool, selected: Bool) {
     let marked = b.marked.contains(tile.id)
     fill(.white.withAlphaComponent(selected || marked || b.target == tile.id ? 0.19 : 0), 16)
-    cross.isHidden = !editing || !Cleaner.allowed(tile)
+    let removable = editing && Cleaner.allowed(tile)
+    if removable && cross == nil {
+      let cross = ActionButton("×", {})
+      cross.isBordered = false
+      cross.wantsLayer = true
+      cross.layer?.backgroundColor = NSColor.darkGray.cgColor
+      cross.layer?.cornerRadius = 11
+      cross.contentTintColor = .white
+      cross.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: tr("Uninstall…"))
+      cross.setAccessibilityLabel(String(format: tr("Uninstall %@"), tile.name))
+      cross.run = { [tile] in b.review(tile) }
+      addSubview(cross)
+      self.cross = cross
+      needsLayout = true
+    }
+    cross?.isHidden = !removable
     art.jiggle(editing && !b.reduce && b.drag == nil, tile.id.hashValue)
     alphaValue =
       (b.drag?.id == tile.id || (marked && b.drag.map { b.marked.contains($0.id) } == true))
       ? 0.25 : 1
     let running = AppStatus.shared.showRunning && AppStatus.shared.running.contains(tile.id)
-    badge.stringValue = marked ? "☑" : b.library.unseen.contains(tile.id) || running ? "●" : ""
-    badge.textColor = b.library.unseen.contains(tile.id) ? .systemCyan : .white
-    badge.font = .systemFont(ofSize: marked ? 19 : 9)
+    let unseen = b.library.unseen.contains(tile.id)
+    if badge == nil && (marked || unseen || running) {
+      let dot = NSTextField(labelWithString: "")
+      dot.alignment = .center
+      addSubview(dot)
+      badge = dot
+      needsLayout = true
+    }
+    badge?.stringValue = marked ? "☑" : b.library.unseen.contains(tile.id) || running ? "●" : ""
+    badge?.textColor = unseen ? .systemCyan : .white
+    badge?.font = .systemFont(ofSize: marked ? 19 : 9)
     setAccessibilitySelected(selected || marked)
   }
   override func layout() {
     super.layout()
     let p = CGPoint(x: list ? 24 : bounds.midX, y: bounds.midY - (showLabel && !list ? 9 : 0))
     art.frame = CGRect(center: p, side, side)
-    cross.frame = CGRect(center: CGPoint(x: p.x - side * 0.35, y: p.y - side * 0.36), 22, 22)
-    badge.frame = CGRect(center: CGPoint(x: p.x + side * 0.37, y: p.y + side * 0.36), 24, 23)
+    cross?.frame = CGRect(center: CGPoint(x: p.x - side * 0.35, y: p.y - side * 0.36), 22, 22)
+    badge?.frame = CGRect(center: CGPoint(x: p.x + side * 0.37, y: p.y + side * 0.36), 24, 23)
     caption.isHidden = !showLabel
     caption.frame =
       list
@@ -219,7 +230,9 @@ extension Library {
   }
   override func hitTest(_ point: NSPoint) -> NSView? {
     guard !isHidden, alphaValue > 0.02, frame.contains(point) else { return nil }
-    if !cross.isHidden && cross.frame.contains(convert(point, from: superview)) { return cross }
+    if let cross, !cross.isHidden && cross.frame.contains(convert(point, from: superview)) {
+      return cross
+    }
     return self
   }
   override func accessibilityPerformPress() -> Bool {
@@ -229,7 +242,7 @@ extension Library {
   override func menu(for event: NSEvent) -> NSMenu? { context?() }
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
-    if let tracking { removeTrackingArea(tracking) }
+    guard tracking == nil else { return }
     let next = NSTrackingArea(
       rect: .zero, options: [.inVisibleRect, .mouseEnteredAndExited, .activeInKeyWindow],
       owner: self)

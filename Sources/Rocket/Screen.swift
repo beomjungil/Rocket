@@ -13,6 +13,19 @@ import Combine
   var currentFolder: String?
   var activePlate: NSGlassEffectView?
   var rootCells = [Int: [AppCell]](), folderCells = [Int: [AppCell]]()
+  // A small pool covers back-swipes and search refinements without keeping
+  // the entire application catalog mounted. Folder cells have a different size.
+  private var spareCells = [String: AppCell]()
+  private func recycle(_ cells: [AppCell]) {
+    for cell in cells {
+      cell.removeFromSuperview()
+      guard !cell.tile.folder, cell.press == nil else { continue }
+      if spareCells.count >= b.layout.capacity * 2, let key = spareCells.keys.first {
+        spareCells.removeValue(forKey: key)
+      }
+      spareCells[cell.tile.id] = cell
+    }
+  }
   var homePosition: CGFloat = 0, folderPosition: CGFloat = 0
   var previousPage = 0, previousSub = 0
   var lastFocus = -1
@@ -98,15 +111,21 @@ import Combine
   }
   func render() {
     guard bounds.width > 0, bounds.height > 0 else { return }
-    let changed =
-      lastLayout != b.layout || lastQuery != b.query || lastSize != bounds.size
+    let refreshArtwork =
+      lastLayout != b.layout || lastSize != bounds.size
       || lastLanguage != RocketLanguage.system + tr("Search")
+    let changed = refreshArtwork || lastQuery != b.query
     let changeGroup = currentFolder != b.group
     if changed || changeGroup {
       activePlate?.removeFromSuperview()
       activePlate = nil
       if changed {
-        home.clearViews()
+        if refreshArtwork {
+          spareCells.removeAll()
+          home.clearViews()
+        } else {
+          for cells in rootCells.values { recycle(cells) }
+        }
         rootCells = [:]
       } else if let id = currentFolder,
         let source = rootCells.values.joined().first(where: { $0.tile.id == id })
@@ -203,11 +222,13 @@ import Combine
         self.position()
         if t == 1 {
           self.refreshCells()
-          self.position()
+          self.positionRoot(self.b.entrance.spread)
+          self.positionFolder()
         }
       }
     }
-    position()
+    positionRoot(b.entrance.spread)
+    positionFolder()
     applyBlur()
     if blocked {
       if dialog == nil { dialog = put(DialogHost(b), bounds) }
@@ -243,7 +264,9 @@ import Combine
       if inside { wanted.insert(0) }
       if wasPanning || b.slide.x != 0 { wanted.formUnion([page - 1, page + 1]) }
       for p in pages.keys where !wanted.contains(p) {
-        pages.removeValue(forKey: p)?.forEach { $0.removeFromSuperview() }
+        if let cells = pages.removeValue(forKey: p) {
+          if inside { cells.forEach { $0.removeFromSuperview() } } else { recycle(cells) }
+        }
       }
       for p in wanted where p >= 0 && p < count {
         if pages[p] == nil {
@@ -251,6 +274,10 @@ import Combine
             !inside && b.group != nil
             ? (b.layout.pages.indices.contains(p) ? b.layout.pages[p] : []) : b.tiles(p)
           pages[p] = tiles.map { tile in
+            if !inside, let cell = spareCells.removeValue(forKey: tile.id), cell.tile == tile {
+              target.addSubview(cell)
+              return cell
+            }
             let cell = AppCell(tile, b, m.icon)
             cell.activate = { [b] in
               if b.organizing && !tile.folder { b.toggleSelection(tile) } else { b.open(tile) }
@@ -275,44 +302,60 @@ import Combine
     guard bounds.width > 0 else { return }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    positionRoot(spread)
+    transformRoot(spread)
     applyBlur(spread)
     CATransaction.commit()
   }
   func applyBlur(_ value: CGFloat? = nil) {
     let s = value ?? b.entrance.spread
     let d = 12 * expanded
-    home.blur(d)
+    // One filter on the grid avoids allocating a separate filter chain per tile.
+    home.blur(max(d, min(11, grid.icon * 0.085) * s))
     chrome.blur(max(d, s * 9))
     if b.group != nil { folders.blur(s * 9) }
   }
   func position() {
-    positionRoot(b.entrance.spread)
-    positionFolder()
+    if b.group == nil {
+      home.setBoundsOrigin(CGPoint(x: homePosition * bounds.width, y: 0))
+    } else if expanded == 1 && b.expanded {
+      // A page swipe moves just the viewport, not each icon or the glass.
+      maskView.setBoundsOrigin(CGPoint(x: folderPosition * maskView.bounds.width, y: 0))
+    } else {
+      positionFolder()
+    }
   }
   func positionRoot(_ spread: CGFloat) {
     let m = grid
-    let radius = min(11, m.icon * 0.085) * spread
-    let scale = 1 + 0.16 * spread
+    home.setBoundsOrigin(CGPoint(x: homePosition * bounds.width, y: 0))
     for (p, cells) in rootCells {
-      let offset = (CGFloat(p) - homePosition) * bounds.width
+      let offset = CGFloat(p) * bounds.width
       for (i, c) in cells.enumerated() {
         let point = m.center(i)
-        let travel = m.travel(i, spread: spread)
-        let x = bounds.midX - m.area.width / 2 + point.x + travel.width + offset
-        let y = bounds.midY - m.area.height / 2 + point.y + travel.height
-        c.frame = CGRect(center: CGPoint(x: x, y: y), m.w - 4, min(m.h - 2, m.icon + 30))
-        // Zoom the icon and its caption as one unit without laying out artwork on every tick.
-        var transform = CATransform3DMakeScale(scale, scale, 1)
-        transform.m41 = c.bounds.midX * (1 - scale)
-        transform.m42 = c.bounds.midY * (1 - scale)
-        c.layer?.sublayerTransform = transform
-        c.blur(radius)
+        let x = bounds.midX - m.area.width / 2 + point.x + offset
+        let y = bounds.midY - m.area.height / 2 + point.y
+        let rect = CGRect(center: CGPoint(x: x, y: y), m.w - 4, min(m.h - 2, m.icon + 30))
+        if c.frame != rect { c.frame = rect }
         let size = m.icon * (b.target == c.tile.id ? 1.1 : 1)
         if c.side != size {
           c.side = size
           c.needsLayout = true
         }
+      }
+    }
+    transformRoot(spread)
+  }
+  // The backing views and tracking areas stay at their resting geometry.
+  // Only the composited icon and caption move during a pinch.
+  private func transformRoot(_ spread: CGFloat) {
+    let m = grid
+    let scale = 1 + 0.16 * spread
+    for cells in rootCells.values {
+      for (i, c) in cells.enumerated() {
+        let travel = m.travel(i, spread: spread)
+        var transform = CATransform3DMakeScale(scale, scale, 1)
+        transform.m41 = c.bounds.midX * (1 - scale) + travel.width
+        transform.m42 = c.bounds.midY * (1 - scale) + travel.height
+        c.layer?.sublayerTransform = transform
       }
     }
   }
@@ -323,32 +366,38 @@ import Combine
     let s = grid.icon
     let v = geometry.viewport
     let start = CGRect(
-      center: CGPoint(x: source.frame.midX, y: source.frame.midY - 9), s * 0.82, s * 0.82)
+      center: CGPoint(x: source.frame.midX - home.bounds.minX, y: source.frame.midY - 9), s * 0.82,
+      s * 0.82)
     let rect = start.to(CGRect(center: bounds.center, v.width, v.height), t)
     plate.frame = rect
     plate.cornerRadius = mix(s * 0.2, 48, t)
     maskView.frame = rect
     maskView.layer?.cornerRadius = plate.cornerRadius
-    let mid = maskView.bounds.center
+    let paging = t == 1 && b.expanded
+    maskView.setBoundsOrigin(CGPoint(x: paging ? folderPosition * rect.width : 0, y: 0))
+    let mid = CGPoint(x: rect.width / 2, y: rect.height / 2)
     for (p, cells) in folderCells {
       let x: CGFloat
       if !b.expanded && b.sub > 0 {
         x = FolderPagePosition(current: b.sub, expanded: false).collapseOffset(
           p, width: rect.width, expansion: t)
       } else {
-        x = (CGFloat(p) - folderPosition) * rect.width
+        x = (CGFloat(p) - (paging ? 0 : folderPosition)) * rect.width
       }
       for (i, c) in cells.enumerated() {
         c.isHidden = !b.expanded && p != 0 && p != b.sub
         let q = m.center(i)
         let dx = mix(CGFloat(i % 3 - 1) * s * 0.234, q.x - m.area.width / 2, t)
         let dy = mix(CGFloat(i / 3 - 1) * s * 0.234 + 9, q.y - m.area.height / 2, t)
-        c.side = mix(s * 0.228, m.icon, t)
+        let newSide = mix(s * 0.228, m.icon, t)
+        if c.side != newSide {
+          c.side = newSide
+          c.needsLayout = true
+        }
         c.frame = CGRect(
           center: CGPoint(x: mid.x + x + dx, y: mid.y + dy), m.w - 4, min(m.icon + 30, m.h - 2))
         c.caption.alphaValue = t
-        c.badge.alphaValue = t
-        c.needsLayout = true
+        c.badge?.alphaValue = t
       }
     }
     rename.frame = CGRect(
@@ -367,6 +416,7 @@ import Combine
     if !wasPanning {
       wasPanning = true
       refreshCells()
+      if b.group == nil { positionRoot(b.entrance.spread) } else { positionFolder() }
     }
     if b.group == nil {
       homePosition = CGFloat(b.page) - x / max(1, bounds.width)
