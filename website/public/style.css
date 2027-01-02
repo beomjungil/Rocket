@@ -78,7 +78,7 @@ nav {
 }
 .logo,
 footer a:first-child {
-  margin-right: auto;
+  margin-inline-end: auto;
   font-weight: 650;
   font-size: 22px;
   letter-spacing: -0.4px;
@@ -86,7 +86,7 @@ footer a:first-child {
   align-items: center;
   gap: 7px;
 }
-nav button {
+.locale {
   border: 1px solid #ffffff50;
   border-radius: 25px;
   padding: 8px 15px;
@@ -136,7 +136,7 @@ body {
 }
 nav a,
 footer a,
-nav button,
+.locale,
 .down,
 .sponsor {
   min-height: 44px;
@@ -325,7 +325,7 @@ summary::-webkit-details-marker {
 }
 summary:after {
   content: "+";
-  float: right;
+  float: inline-end;
 }
 details[open] summary:after {
   content: "−";
@@ -483,5 +483,83 @@ footer {
   }
   html:root {
     scroll-behavior: auto;
+  }
+}
+.locale {
+  position: relative;
+  direction: ltr;
+  gap: 6px;
+  font-weight: 550;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+.locale select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 16px;
+}
+.locale:focus-within {
+  outline: 3px solid #77daff;
+  outline-offset: 4px;
+}
+.locale:hover {
+  background: #ffffff18;
+}
+.actions,
+.modes {
+  max-width: 100%;
+}
+.actions {
+  flex-wrap: wrap;
+}
+.actions svg {
+  flex-shrink: 0;
+}
+.intro {
+  min-width: 0;
+  max-width: 100%;
+}
+[dir="rtl"] :is(p, h2, h3, summary, a, button) {
+  letter-spacing: normal;
+}
+[dir="rtl"] .intro p {
+  line-height: 1.5;
+}
+small, .logo, [href="https://github.com/beomjungil/Rocket"]
+{
+  direction: ltr;
+}
+p:not(:lang(ko)),
+h2:not(:lang(ko)),
+h3:not(:lang(ko)) {
+  word-break: normal;
+}
+h2,
+h3,
+summary,
+p,
+.modes button,
+.download,
+.watch {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 920px) {
+  nav .wide {
+    display: none;
+  }
+}
+@media (max-width: 540px) {
+  .modes button {
+    padding-inline: 14px;
+  }
+  .actions a {
+    max-width: 100%;
+  }
+  .locale {
+    padding-inline: 9px;
   }
 }

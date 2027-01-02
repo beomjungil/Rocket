@@ -19,6 +19,8 @@
     <link rel="canonical" href="https://tryrocket.app/" />
     <link rel="icon" href="rocket.png" />
     <link rel="stylesheet" href="style.css" />
+    <script src="locales.js" defer></script>
+    <script src="language.js" defer></script>
     <script src="site.js" defer></script>
   </head>
   <body>
@@ -39,21 +41,37 @@
           <a class="logo" href="./"
             ><img width="38" height="38" src="rocket.png" alt="" />Rocket</a
           >
-          <a class="wide" href="#demo" data-ko="데모">Demo</a>
-          <a class="wide" href="#features" data-ko="기능">Features</a>
+          <a class="wide" href="#demo" data-i18n="demo">Demo</a>
+          <a class="wide" href="#features" data-i18n="features">Features</a>
           <a href="https://github.com/beomjungil/Rocket">GitHub ↗</a>
           <a
             class="sponsor wide"
             href="https://github.com/sponsors/beomjungil"
             hidden
-            >♡ <span data-ko="후원">Sponsor</span></a
+            >♡ <span data-i18n="sponsor">Sponsor</span></a
           >
-          <button id="lang" aria-label="한국어">한국어</button>
+          <label class="locale">
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <ellipse cx="12" cy="12" rx="4.5" ry="10" />
+              <path d="M2 12h20" />
+            </svg>
+            <span id="code" aria-hidden="true">EN</span>
+            <select id="lang" aria-label="Language" dir="ltr"></select>
+          </label>
         </nav>
         <div class="intro">
           <img class="icon" src="rocket.png" alt="" width="162" height="162" />
           <h1>Rocket</h1>
-          <p data-ko="Mac에 돌아온 런치패드.">Launchpad is back.</p>
+          <p data-i18n="headline">Launchpad is back.</p>
           <div class="actions">
             <a
               class="download"
@@ -70,7 +88,7 @@
                   d="M17 12.6c0-2.8 2.3-4.2 2.4-4.3C18.1 6.4 16 6 15 6c-1.9-.2-3.4 1.1-4.4 1.1S8.2 6 6.6 6C4.5 6 2.5 7.3 1.4 9.2c-2.2 3.9-.5 9.5 1.6 12.3 1 1.4 2 2.5 3.5 2.5 1.4-.1 2-1 4-1s2.5 1 4.1 1c1.6 0 2.6-1.4 3.5-2.7 1.1-1.6 1.6-3.2 1.7-3.4-.1 0-2.8-1.1-2.8-5.3M14.2 4.1c.9-1.1 1.5-2.6 1.4-4.1-1.3.1-2.9.9-3.8 2-.8.9-1.6 2.5-1.4 3.9 1.5.1 3-.7 3.8-1.8"
                 />
               </svg>
-              <span data-ko="무료 다운로드">Free Download</span></a
+              <span data-i18n="download">Free Download</span></a
             >
             <a class="watch" href="#demo"
               ><svg
@@ -88,12 +106,10 @@
                   fill="none"
                 />
                 <path d="M10 7.5v9l7-4.5Z" fill="currentColor" /></svg
-              ><span data-ko="데모 보기">Watch Demo</span></a
+              ><span data-i18n="watch">Watch Demo</span></a
             >
           </div>
-          <small data-ko="macOS 26 이상 · Apple Silicon"
-            >macOS 26+ · Apple silicon</small
-          >
+          <small data-i18n="requirements">macOS 26+ · Apple silicon</small>
         </div>
         <a class="down" href="#demo" aria-label="Demo"
           ><svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true">
@@ -108,10 +124,10 @@
         ></a>
       </section>
       <section id="demo">
-        <h2 data-ko="두 가지 모드.">Two ways to launch.</h2>
+        <h2 data-i18n="two">Two ways to launch.</h2>
         <div class="modes">
-          <button aria-pressed="true" data-ko="전체 화면">Full Screen</button
-          ><button aria-pressed="false" data-ko="컴팩트">Compact</button>
+          <button aria-pressed="true" data-i18n="full">Full Screen</button
+          ><button aria-pressed="false" data-i18n="compact">Compact</button>
         </div>
         <article>
           <div class="screen">
@@ -127,12 +143,7 @@
               aria-describedby="full"
             ></video>
           </div>
-          <p
-            id="full"
-            data-ko="모든 앱을 한눈에. 좌우로 쓸어 페이지를 넘기세요."
-          >
-            See every app. Swipe between pages.
-          </p>
+          <p id="full" data-i18n="grid">See every app. Swipe between pages.</p>
         </article>
         <article hidden>
           <div class="screen">
@@ -148,7 +159,7 @@
               aria-describedby="compact"
             ></video>
           </div>
-          <p id="compact" data-ko="Dock에서 바로 열고, 검색하고, 실행하세요.">
+          <p id="compact" data-i18n="panel">
             Search and launch right from the Dock.
           </p>
         </article>
@@ -161,10 +172,8 @@
               d="M10 17h2m6 0h2m6 0h2m6 0h2M10 24h2m6 0h2m6 0h2m6 0h2M15 31h16"
             />
           </svg>
-          <h3 data-ko="손끝에서 바로.">At your fingertips.</h3>
-          <p data-ko="엄지와 세 손가락을 모으거나 ⌃ ⌥ Space를 누르세요.">
-            Pinch with four fingers or press ⌃ ⌥ Space.
-          </p>
+          <h3 data-i18n="quick">At your fingertips.</h3>
+          <p data-i18n="pinch">Pinch with four fingers or press ⌃ ⌥ Space.</p>
         </div>
         <div>
           <svg viewBox="0 0 48 48" aria-hidden="true">
@@ -172,8 +181,8 @@
               d="M3 35V13a5 5 0 0 1 5-5h9l6 6h17a5 5 0 0 1 5 5v16a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5Zm0-15h42"
             />
           </svg>
-          <h3 data-ko="내 방식대로.">A layout of your own.</h3>
-          <p data-ko="길게 눌러 옮기고, 겹쳐서 폴더를 만드세요.">
+          <h3 data-i18n="arrange">A layout of your own.</h3>
+          <p data-i18n="drag">
             Hold to move an app. Drop it onto another to make a folder.
           </p>
         </div>
@@ -183,41 +192,37 @@
               d="M6 12h36M17 12V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v5M10 12l2 27q0 4 5 4h14q5 0 5-4l2-27M20 20v14m8-14v14"
             />
           </svg>
-          <h3 data-ko="삭제도 깔끔하게.">A cleaner uninstall.</h3>
-          <p data-ko="관련 파일을 확인하고 지울 항목만 선택하세요.">
+          <h3 data-i18n="remove">A cleaner uninstall.</h3>
+          <p data-i18n="trash">
             Review related files and choose what goes to the Trash.
           </p>
         </div>
       </section>
       <section class="guide">
-        <h2 data-ko="시작하기">Get started.</h2>
+        <h2 data-i18n="start">Get started.</h2>
         <details>
-          <summary data-ko="설치 방법">Installation</summary>
-          <p
-            data-ko="DMG를 열고 Rocket을 응용 프로그램으로 드래그하세요. Dock에 추가하면 클릭 한 번으로 열립니다."
-          >
+          <summary data-i18n="install">Installation</summary>
+          <p data-i18n="dmg">
             Open the DMG and drag Rocket to Applications. Add it to the Dock for
             one-click access.
           </p>
         </details>
         <details>
-          <summary data-ko="보기 모드 변경">Switch views</summary>
-          <p
-            data-ko="Rocket에서 ⌘,를 누르고 일반 탭에서 보기 모드를 선택하세요."
-          >
+          <summary data-i18n="view">Switch views</summary>
+          <p data-i18n="viewPath">
             Press ⌘, in Rocket. Choose a view mode in General.
           </p>
         </details>
         <details>
-          <summary data-ko="업데이트 확인">Check for updates</summary>
-          <p data-ko="설정의 Rocket 탭에서 업데이트를 확인하세요.">
+          <summary data-i18n="updates">Check for updates</summary>
+          <p data-i18n="updatePath">
             Open Settings and check for updates in the Rocket tab.
           </p>
         </details>
       </section>
       <section class="end">
         <img src="rocket.png" alt="" width="96" height="96" loading="lazy" />
-        <h2 data-ko="모든 기능이 무료.">Every feature. Free.</h2>
+        <h2 data-i18n="free">Every feature. Free.</h2>
         <a
           class="download"
           href="https://github.com/beomjungil/Rocket/releases/download/v1.5.1/Rocket-1.5.1-arm64.dmg"
@@ -227,10 +232,10 @@
               d="M17 12.6c0-2.8 2.3-4.2 2.4-4.3C18.1 6.4 16 6 15 6c-1.9-.2-3.4 1.1-4.4 1.1S8.2 6 6.6 6C4.5 6 2.5 7.3 1.4 9.2c-2.2 3.9-.5 9.5 1.6 12.3 1 1.4 2 2.5 3.5 2.5 1.4-.1 2-1 4-1s2.5 1 4.1 1c1.6 0 2.6-1.4 3.5-2.7 1.1-1.6 1.6-3.2 1.7-3.4-.1 0-2.8-1.1-2.8-5.3M14.2 4.1c.9-1.1 1.5-2.6 1.4-4.1-1.3.1-2.9.9-3.8 2-.8.9-1.6 2.5-1.4 3.9 1.5.1 3-.7 3.8-1.8"
             />
           </svg>
-          <span data-ko="Mac용 다운로드">Download for Mac</span></a
+          <span data-i18n="mac">Download for Mac</span></a
         >
         <a class="sponsor" href="https://github.com/sponsors/beomjungil" hidden
-          >♡ <span data-ko="GitHub에서 후원하기">Sponsor on GitHub</span></a
+          >♡ <span data-i18n="support">Sponsor on GitHub</span></a
         >
       </section>
     </main>
@@ -242,7 +247,7 @@
       <a href="https://github.com/beomjungil/Rocket">GitHub ↗</a>
       <a
         href="https://github.com/beomjungil/Rocket/issues/new"
-        data-ko="문제 신고 ↗"
+        data-i18n="report"
         >Report an issue ↗</a
       >
     </footer>

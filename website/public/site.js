@@ -1,37 +1,6 @@
-const lang = document.querySelector("#lang");
-const labels = document.querySelectorAll("[data-ko]");
-for (const label of labels) label.dataset.en = label.textContent;
-function language(ko) {
-  const code = ko ? "ko" : "en";
-  document.documentElement.lang = code;
-  document.title = ko
-    ? "Rocket — Mac용 앱 런처"
-    : "Rocket — App launcher for Mac";
-  lang.textContent = ko ? "English" : "한국어";
-  lang.setAttribute("aria-label", lang.textContent);
-  for (const label of labels) label.textContent = label.dataset[code];
-  document
-    .querySelectorAll("video")
-    .forEach((video, i) =>
-      video.setAttribute("aria-label", modes[i].textContent),
-    );
-}
 const modes = document.querySelectorAll(".modes button");
 const demos = document.querySelectorAll("article");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-let choice = navigator.language.startsWith("ko");
-try {
-  choice = (
-    localStorage.getItem("rocket-lang") ?? navigator.language
-  ).startsWith("ko");
-} catch {}
-language(choice);
-lang.onclick = () => {
-  language(document.documentElement.lang !== "ko");
-  try {
-    localStorage.setItem("rocket-lang", document.documentElement.lang);
-  } catch {}
-};
 function select(index) {
   demos.forEach((demo, i) => {
     demo.hidden = i !== index;

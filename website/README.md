@@ -14,3 +14,9 @@ The videos are silent excerpts from the 1.5.1 review recording.
 ## Sponsorships
 
 The repository uses `.github/FUNDING.yml`. The landing page asks its own Worker for `/sponsors.json`. When the public GitHub Sponsors URL returns HTTP 200 without redirecting, the navigation and footer show the link. Redirects, errors and timeouts hide it. The result is cached for ten minutes. No visitor details are forwarded to GitHub. The developer must complete GitHub Sponsors enrollment separately.
+
+## Localization
+
+Edit the UTF-8 pipe-delimited rows in `copy.txt`. Run `python3 generate-locales.py` from this directory after changing the copy or the app's localization files. Commit the generated `public/locales.js` with the source. The builder checks that every app locale has a translation and reuses Rocket's mode names and settings labels.
+
+The browser follows the visitor's ordered language preferences, falling back to English. The globe menu stores an explicit override locally. Selecting Automatic clears it. The videos are original recordings of the Korean app UI.
