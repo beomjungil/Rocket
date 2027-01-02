@@ -107,3 +107,10 @@
 "Check for Updates…" = "ตรวจหารายการอัปเดต…";
 "Automatically check for updates" = "ตรวจหารายการอัปเดตโดยอัตโนมัติ";
 "Automatically download and install updates" = "ดาวน์โหลดและติดตั้งรายการอัปเดตโดยอัตโนมัติ";
+"Hide" = "ซ่อน";
+"Hidden Apps" = "แอปที่ซ่อนอยู่";
+"Restore" = "กู้คืน";
+"Group by Category" = "จัดกลุ่มตามหมวดหมู่";
+"No matching apps" = "ไม่มีแอปให้จัดกลุ่ม";
+"Back Up Layout…" = "สำรองข้อมูลเค้าโครง…";
+"Restore…" = "กู้คืน…";

@@ -13,7 +13,6 @@ cp "$(swift build -c "$mode" --show-bin-path)/Rocket" "$dest/MacOS/Rocket.new"
 mv "$dest/MacOS/Rocket.new" "$dest/MacOS/Rocket"
 cp -R Localizations/*.lproj "$dest/Resources/"
 swift Icon.swift
-iconutil -c icns .build/Grid.iconset -o "$dest/Resources/Grid.icns"
 iconutil -c icns .build/Launchpad.iconset -o "$dest/Resources/Launchpad.icns"
 # Compile the default icon from the approved satin artwork.
 assets="$PWD/.build/SilverAssets/Satin"
@@ -32,8 +31,8 @@ cat >"$dest/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Rocket</string>
 <key>CFBundleIconFile</key><string>SilverRocket.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>3</string>
-<key>CFBundleShortVersionString</key><string>1.2.0</string>
+<key>CFBundleVersion</key><string>4</string>
+<key>CFBundleShortVersionString</key><string>1.3.0</string>
 <key>SUFeedURL</key><string>https://github.com/beomjungil/Rocket/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>JTNcqGEfJMu5lmBzpoxoFdpB9mZwgzUIPDzSqrTRu+8=</string>
 <key>SURequireFeedBundleIdentifier</key><true/>

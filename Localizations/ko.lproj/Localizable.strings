@@ -107,3 +107,10 @@
 "Check for Updates…" = "업데이트 확인…";
 "Automatically check for updates" = "자동으로 업데이트 확인";
 "Automatically download and install updates" = "업데이트 자동 다운로드 및 설치";
+"Hide" = "가리기";
+"Hidden Apps" = "가린 앱";
+"Restore" = "복원";
+"Group by Category" = "카테고리별로 묶기";
+"No matching apps" = "묶을 수 있는 앱이 없습니다";
+"Back Up Layout…" = "배치 백업…";
+"Restore…" = "복원…";

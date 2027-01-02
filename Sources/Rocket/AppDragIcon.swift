@@ -60,3 +60,59 @@ struct AppDragIcon: NSViewRepresentable {
     }
   }
 }
+
+enum DockEdge: String {
+  case bottom, left, right
+  func contains(_ point: CGPoint, in size: CGSize) -> Bool {
+    switch self {
+    case .left: point.x <= 34
+    case .right: point.x >= size.width - 34
+    case .bottom: point.y <= 34
+    }
+  }
+}
+
+// Hand the drag to AppKit only after the pointer leaves the grid for the Dock.
+// The Dock decides whether to accept the URL. Rocket never edits Dock preferences.
+extension Controller: NSDraggingSource {
+  func transferToDock(_ event: NSEvent) -> Bool {
+    guard event.window === panel, b.visible, let tile = b.drag, !tile.folder,
+          b.marked.count <= 1, let view = panel.contentView else { return false }
+    let point = event.locationInWindow
+    guard dockEdge.contains(point, in: panel.frame.size) else { return false }
+    let item = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: tile.id) as NSURL)
+    let center = view.convert(point, from: nil)
+    item.setDraggingFrame(NSRect(x: center.x - 36, y: center.y - 36, width: 72, height: 72),
+                          contents: b.library.icon(tile.id))
+    b.drag = nil
+    b.target = nil
+    dockSession = true
+    let session = view.beginDraggingSession(with: [item], event: event, source: self)
+    session.animatesToStartingPositionsOnCancelOrFail = false
+    NSApp.presentationOptions = []
+    panel.ignoresMouseEvents = true
+    panel.level = .normal
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = b.reduce ? 0.1 : 0.2
+      panel.animator().alphaValue = 0
+    }
+    return true
+  }
+
+  func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
+    -> NSDragOperation {
+    context == .outsideApplication ? [.link, .copy, .generic] : []
+  }
+
+  func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+    dockSession = false
+    panel.ignoresMouseEvents = false
+    panel.level = Self.overlayLevel
+    if operation.isEmpty && NSApp.isActive && b.visible {
+      NSApp.presentationOptions = [.hideDock, .hideMenuBar]
+      panel.animator().alphaValue = 1
+    } else {
+      dismiss()
+    }
+  }
+}

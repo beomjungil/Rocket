@@ -107,3 +107,10 @@
 "Check for Updates…" = "Se etter oppdateringer…";
 "Automatically check for updates" = "Se automatisk etter oppdateringer";
 "Automatically download and install updates" = "Last ned og installer oppdateringer automatisk";
+"Hide" = "Skjul";
+"Hidden Apps" = "Skjulte apper";
+"Restore" = "Gjenopprett";
+"Group by Category" = "Grupper etter kategori";
+"No matching apps" = "Ingen apper å gruppere";
+"Back Up Layout…" = "Sikkerhetskopier oppsett…";
+"Restore…" = "Gjenopprett…";

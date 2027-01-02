@@ -37,6 +37,8 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     defer: false)
   var keyRef: EventHotKeyRef?
   var generation = 0
+  var dockSession = false
+  var dockEdge = DockEdge.bottom
   private var openingFocus: OpeningFocus?
   var lastScan = Date.distantPast
   private var tracking: (device: UInt, inward: Bool)?
@@ -111,9 +113,12 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       EventHotKeyID(signature: 0x4F52_4254, id: 1), GetApplicationEventTarget(), 0, &keyRef)
     shortcutRegistered = status == noErr
     updateMenu()
+    NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
+      self?.transferToDock(event) == true ? nil : event
+    }
     NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .magnify]) {
       [weak self] e in
-      guard let self, self.panel.isKeyWindow, self.b.visible else { return e }
+      guard let self, self.panel.isKeyWindow, self.b.visible, !self.dockSession, self.panel.attachedSheet == nil else { return e }
       if self.tracking != nil && e.type != .keyDown { return nil }
       if self.b.cleaning && e.type == .magnify { return nil }
       if self.b.pending != nil && e.type != .keyDown { return e }
@@ -150,7 +155,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     return false
   }
   func applicationDidResignActive(_ notification: Notification) {
-    guard b.visible, !b.cleaning else { return }
+    guard b.visible, !b.cleaning, !dockSession, panel.attachedSheet == nil else { return }
     guard let openingFocus else { dismiss(); return }
     // Dock can temporarily hand focus back to the previous app. Let AppKit
     // complete that handoff before requesting activation again.
@@ -183,7 +188,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     panel.setFrame(screen.frame, display: true)
   }
   @objc func toggle() {
-    if b.cleaning || welcome.shortcut() { return }
+    if dockSession || panel.attachedSheet != nil || b.cleaning || welcome.shortcut() { return }
     if b.visible { dismiss() } else { show() }
   }
   func refresh() {
@@ -200,6 +205,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
   }
   func pinch(_ event: Pinch.Event, device: UInt) {
+    guard !dockSession, panel.attachedSheet == nil else { return }
     if welcome.active { welcome.pinch(event, device: device); return }
     if needsWelcome {
       switch event {
@@ -233,7 +239,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
         animate(opening: true, settling: true)
         if Date().timeIntervalSince(lastScan) > 30 {
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            guard let self, self.b.visible, self.b.drag == nil, self.b.normal, self.tracking == nil
+            guard let self, self.b.visible, self.b.drag == nil, self.b.normal, !self.b.settings, !self.b.organizing, self.tracking == nil
             else { return }
             self.refresh()
           }
@@ -265,6 +271,9 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     b.overview = false
     b.editing = false
     b.organizing = false
+    b.marked.removeAll()
+    let orientation = UserDefaults.standard.persistentDomain(forName: "com.apple.dock")?["orientation"]
+    dockEdge = DockEdge(rawValue: orientation as? String ?? "") ?? .bottom
     resize(screen)
     openingFocus = fromLaunch ? OpeningFocus() : nil
     NSApp.presentationOptions = [.hideDock, .hideMenuBar]

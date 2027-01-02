@@ -59,14 +59,16 @@ struct Layout: Codable, Equatable {
       Array(ordered[$0..<min($0 + capacity, ordered.count)])
     }
   }
-  enum CodingKeys: String, CodingKey { case columns, rows, pages }
+  enum CodingKeys: String, CodingKey { case columns, rows, pages, hidden }
   init(pages: [[Tile]] = []) { self.pages = pages }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     columns = min(12, max(4, try c.decodeIfPresent(Int.self, forKey: .columns) ?? 7))
     rows = min(8, max(3, try c.decodeIfPresent(Int.self, forKey: .rows) ?? 5))
+    hidden = try c.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
     pages = try c.decode([[Tile]].self, forKey: .pages)
   }
+  var hidden = Set<String>()
   var pages = [[Tile]]()
   var all: [Tile] { pages.flatMap { $0 } }
   mutating func insert(_ tile: Tile, page: Int, at: Int = .max) {
@@ -92,7 +94,8 @@ struct Layout: Codable, Equatable {
     if missing { resize(columns, rows) }
   }
   mutating func clean(_ catalog: [String: Tile]) {
-    var seen = Set<String>()
+    hidden.formIntersection(catalog.keys)
+    var seen = hidden
     pages = pages.map { page in
       page.compactMap { t -> Tile? in
         var tile = t
@@ -131,7 +134,7 @@ struct Layout: Codable, Equatable {
     icons[id] = icon
     return icon
   }
-  func scan() -> Layout {
+  func scan(storage: UserDefaults = .standard) -> Layout {
     let fm = FileManager.default
     var apps = [Tile]()
     func visit(_ url: URL, depth: Int) {
@@ -170,12 +173,12 @@ struct Layout: Codable, Equatable {
       let base = URL(fileURLWithPath: app.id).deletingPathExtension().lastPathComponent
       return [app.name.key, base.key, (koreanNames[base] ?? "").key].filter { !$0.isEmpty }
     }
-    let saved = UserDefaults.standard.data(forKey: "layout").flatMap {
+    let saved = storage.data(forKey: "layout").flatMap {
       try? JSONDecoder().decode(Layout.self, from: $0)
     }
     var layout = saved ?? Layout()
     layout.reconcile(catalog)
-    var used = Set(layout.all.flatMap(\.apps))
+    var used = layout.hidden.union(layout.all.flatMap(\.apps))
     func append(_ t: Tile) {
       layout.insert(t, page: max(0, layout.pages.count - 1))
       used.formUnion(t.apps)
@@ -198,13 +201,14 @@ struct Layout: Codable, Equatable {
     }
     return layout
   }
-  func search(_ query: String) -> [Tile] {
+  func search(_ query: String, excluding hidden: Set<String> = []) -> [Tile] {
     let q = query.key
     let alt = query.latinKeys.key
     if q.isEmpty {
-      return catalog.values.filter { $0.name.contains(query) }.sorted { $0.name < $1.name }
+      return catalog.values.filter { !hidden.contains($0.id) && $0.name.contains(query) }.sorted { $0.name < $1.name }
     }
     return catalog.values.compactMap { tile -> (Tile, Int)? in
+      guard !hidden.contains(tile.id) else { return nil }
       let s = keys[tile.id]?.map { min($0.score(q), alt == q ? 9 : $0.score(alt)) }.min() ?? 9
       return s < 9 ? (tile, s) : nil
     }.sorted {

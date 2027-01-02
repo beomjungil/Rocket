@@ -2,11 +2,10 @@ import AppKit
 
 // Persisted values must remain compatible with existing installations.
 enum RocketIcon: Int, CaseIterable {
-  case grid = 0, launchpad = 1, apps = 2, silverRocket = 3
+  case launchpad = 1, apps = 2, silverRocket = 3
 
   var title: String {
     switch self {
-    case .grid: tr("Grid", "격자")
     case .launchpad: tr("Launchpad", "런치패드")
     case .apps: tr("Apps icon", "앱스")
     case .silverRocket: tr("Silver Rocket", "은색 로켓")
@@ -15,7 +14,6 @@ enum RocketIcon: Int, CaseIterable {
 
   @MainActor var image: NSImage {
     switch self {
-    case .grid: NSImage(named: "Grid") ?? NSImage()
     case .launchpad: NSImage(named: "Launchpad") ?? NSImage()
     case .apps: NSWorkspace.shared.icon(forFile: "/System/Applications/Apps.app")
     case .silverRocket: NSImage(named: "SilverRocket") ?? NSImage()

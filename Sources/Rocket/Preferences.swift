@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct Preferences: View {
   @ObservedObject var b: Board
@@ -25,6 +26,8 @@ struct Preferences: View {
     }.padding(22).frame(width: 500).glassEffect(
       .regular.tint(.black.opacity(0.36)), in: .rect(cornerRadius: 32)
     )
+    .onChange(of: b.layout.columns) { x = b.layout.columns }
+    .onChange(of: b.layout.rows) { y = b.layout.rows }
     .onChange(of: x) { resize() }.onChange(of: y) { resize() }
   }
   private var settingsContent: some View {
@@ -99,6 +102,8 @@ struct Preferences: View {
         Label(tr("Replay Welcome Tour", "온보딩 다시 보기"), systemImage: "arrow.counterclockwise")
       }.buttonStyle(.glass)
       Divider()
+      LayoutSettings(b: b)
+      Divider()
       UpdateSettings()
     }
   }
@@ -109,4 +114,108 @@ struct Preferences: View {
 }
 extension Board {
   func setPinch() { UserDefaults.standard.set(pinchEnabled, forKey: "pinchEnabled") }
+}
+
+private struct LayoutSettings: View {
+  @ObservedObject var b: Board
+  @State private var proposal: Layout?
+  @State private var imported = false
+  @State private var failure: String?
+  @State private var loading = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      Text(tr("Grid")).font(.headline)
+      if !b.layout.hidden.isEmpty {
+        DisclosureGroup(tr("Hidden Apps") + " (\(b.layout.hidden.count))") {
+          ForEach(b.layout.hidden.compactMap { b.library.catalog[$0] }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tile in
+            HStack {
+              Image(nsImage: b.library.icon(tile.id)).resizable().frame(width: 26, height: 26)
+              Text(tile.name).lineLimit(1).help(tile.id)
+              Spacer()
+              Button { b.update { $0.reveal(tile) } } label: {
+                Image(systemName: "eye")
+              }.accessibilityLabel(tr("Restore") + " " + tile.name)
+            }
+          }
+        }
+      }
+      if let proposal {
+        let existing = Set(b.layout.all.map(\.id))
+        let folders = proposal.all.filter { $0.folder && !existing.contains($0.id) }
+        if imported {
+          Label("Rocket · \(proposal.columns) × \(proposal.rows)", systemImage: "square.grid.3x3")
+          Text(tr("Apps") + " · \(proposal.all.flatMap(\.apps).count)     " +
+               tr("Hidden Apps") + " · \(proposal.hidden.count)")
+        }
+        ForEach(folders) { folder in
+          HStack {
+            Icon(tile: folder, side: 32, lib: b.library)
+            Text(folder.name)
+            Spacer()
+            Text(String(folder.apps.count)).foregroundStyle(.secondary)
+          }.help(folder.apps.compactMap { b.library.catalog[$0]?.name }.joined(separator: ", "))
+        }
+        HStack {
+          Button(tr("Cancel")) { self.proposal = nil }
+          Button(tr(imported ? "Restore" : "Group by Category")) {
+            b.update { $0 = proposal }
+            self.proposal = nil
+          }.buttonStyle(.glassProminent).disabled(proposal == b.layout)
+        }
+      } else {
+        if loading {
+          ProgressView().controlSize(.small)
+        } else {
+          Button(tr("Group by Category")) {
+            loading = true
+            failure = nil
+            let snapshot = b.layout
+            Task {
+              let result = await Task.detached(priority: .userInitiated) {
+                snapshot.grouped(by: Layout.category)
+              }.value
+              loading = false
+              guard snapshot == b.layout else { return }
+              imported = false
+              if result == snapshot { failure = tr("No matching apps") }
+              else { proposal = result }
+            }
+          }
+          HStack {
+            Button(tr("Back Up Layout…")) { chooseFile(saving: true) }
+            Button(tr("Restore…")) { chooseFile(saving: false) }
+          }
+        }
+        if let failure { Text(failure).font(.caption).foregroundStyle(.secondary) }
+      }
+    }.buttonStyle(.glass)
+      .onChange(of: b.layout) { proposal = nil; failure = nil }
+  }
+
+  private func chooseFile(saving: Bool) {
+    guard let window = NSApp.keyWindow else { return }
+    failure = nil
+    let panel: NSSavePanel = saving ? NSSavePanel() : NSOpenPanel()
+    if saving { panel.nameFieldStringValue = "Rocket.json" }
+    panel.allowedContentTypes = [.json]
+    panel.beginSheetModal(for: window) { response in
+      guard response == .OK, let url = panel.url else { return }
+      do {
+        if saving {
+          try JSONEncoder().encode(b.layout).write(to: url, options: .atomic)
+        } else {
+          let file = try FileHandle(forReadingFrom: url)
+          defer { try? file.close() }
+          let limit = 8 * 1024 * 1024
+          guard let data = try file.read(upToCount: limit + 1), data.count <= limit else {
+            throw CocoaError(.fileReadCorruptFile)
+          }
+          proposal = try Layout.restore(data, catalog: b.library.catalog)
+          imported = true
+        }
+      } catch { failure = error.localizedDescription }
+    }
+  }
 }

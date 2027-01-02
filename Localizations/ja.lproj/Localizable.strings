@@ -107,3 +107,10 @@
 "Check for Updates…" = "アップデートを確認…";
 "Automatically check for updates" = "アップデートを自動的に確認";
 "Automatically download and install updates" = "アップデートを自動的にダウンロードしてインストール";
+"Hide" = "非表示にする";
+"Hidden Apps" = "非表示のアプリ";
+"Restore" = "復元";
+"Group by Category" = "カテゴリ別にまとめる";
+"No matching apps" = "まとめられるアプリがありません";
+"Back Up Layout…" = "配置をバックアップ…";
+"Restore…" = "復元…";

@@ -30,7 +30,7 @@ import SwiftUI
       // Losing search focus may commit the same empty text on macOS.
       guard oldValue != query else { return }
       if oldValue.isEmpty && !query.isEmpty { home = page }
-      results = query.isEmpty ? [] : library.search(query)
+      results = query.isEmpty ? [] : library.search(query, excluding: layout.hidden)
       page = query.isEmpty ? home : 0
       selected = query.isEmpty || results.isEmpty ? nil : 0
     }
@@ -45,7 +45,10 @@ import SwiftUI
   private let storage: UserDefaults
   init(storage: UserDefaults = .standard) {
     self.storage = storage
-    iconChoice = (storage.object(forKey: "iconChoice") as? Int).flatMap(RocketIcon.init(rawValue:)) ?? .silverRocket
+    let saved = storage.object(forKey: "iconChoice") as? Int
+    iconChoice = saved.flatMap(RocketIcon.init(rawValue:)) ?? .silverRocket
+    // Raw value 0 belonged to the retired grid icon.
+    if saved == 0 { storage.set(RocketIcon.silverRocket.rawValue, forKey: "iconChoice") }
   }
   @Published var pinchEnabled =
     UserDefaults.standard.object(forKey: "pinchEnabled") as? Bool ?? true
@@ -62,6 +65,7 @@ import SwiftUI
     iconSaveFailed = !iconChoice.persist(image, at: Bundle.main.bundleURL)
     NSApp.applicationIconImage = image
   }
+  @Published var marked = Set<String>()
   @Published var organizing = false
   @Published var cleaning = false
   func review(_ t: Tile) {
@@ -98,7 +102,6 @@ import SwiftUI
     redo = []
     var next = layout
     next.reconcile(library.catalog)
-    if !query.isEmpty { results = library.search(query) }
     apply(next)
     restoreReviewPage()
     needsScan = true
@@ -112,6 +115,7 @@ import SwiftUI
     }
     organizing = value
     if !value {
+      marked.removeAll()
       drag = nil
       target = nil
       focus += 1
@@ -130,7 +134,7 @@ import SwiftUI
   let entrance = Entrance(1)
   let stationary = Entrance(0)
   @Published var drag: Tile?
-  @Published var point = CGPoint.zero
+  let pointer = DragPointer()
   @Published var target: String?
   var home = 0
   var undo = [Layout](), redo = [Layout]()
@@ -165,7 +169,10 @@ import SwiftUI
   }
   func apply(_ value: Layout) {
     withAnimation(motion) {
+      marked.removeAll()
       layout = value
+      home = min(home, max(0, layout.pages.count - 1))
+      if !query.isEmpty { results = library.search(query, excluding: value.hidden) }
       if folder == nil { group = nil }
       page = min(page, max(0, homeCount - 1))
       sub = min(sub, count - 1)
@@ -189,6 +196,7 @@ import SwiftUI
       sub = 0
       slide.reset()
       expanded = false
+      marked.removeAll()
       group = tile.id
     } else {
       NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: tile.id), configuration: .init())

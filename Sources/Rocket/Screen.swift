@@ -53,16 +53,10 @@ struct FolderView: View {
     ZStack {
       ZStack {
         let plate = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        plate.fill(Color(white: full ? 0.23 : 1).opacity(full ? 0.85 : 0.24))
-          .overlay(
-            plate.fill(
-              LinearGradient(
-                colors: [.white.opacity(full ? 0.13 : 0), .clear], startPoint: .topLeading,
-                endPoint: .bottomTrailing))
-          )
-          .overlay(plate.stroke(.white.opacity(full ? 0.23 : 0.4), lineWidth: 0.8))
+        Color.clear
           .frame(width: full ? w : icon * 0.82, height: full ? h : icon * 0.82)
-          .shadow(color: .black.opacity(0.2), radius: full ? 18 : 3, y: full ? 10 : 2)
+          .glassEffect(.regular, in: plate)
+          .contentShape(plate)
           .onTapGesture {}
         GridView(
           b: b, m: Metrics(area: geometry.grid, folder: true),
@@ -190,28 +184,51 @@ struct Screen: View {
         if !b.overview {
           ZStack {
             Group {
-              HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.8))
-                TextField(
-                  "", text: $b.query,
-                  prompt: Text(tr("Search", "검색")).foregroundColor(.white.opacity(0.8))
-                )
-                .disabled(b.group != nil || b.organizing || b.pending != nil || b.settings)
-                .focused($search).textFieldStyle(.plain).font(.system(size: 16))
-                .onAppear { search = true }
-                .onChange(of: b.focus) { search = true }
-                if !b.query.isEmpty {
-                  Button {
-                    b.query = ""
-                    search = true
-                  } label: {
-                    Image(systemName: "xmark.circle.fill")
+              ZStack {
+                HStack(spacing: 8) {
+                  Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.8))
+                  TextField(
+                    "", text: $b.query,
+                    prompt: Text(tr("Search", "검색")).foregroundColor(.white.opacity(0.8))
+                  )
+                  // Re-enabling the native field during layout animation can leave
+                  // a blank system suggestion panel under the search bar.
+                  .allowsHitTesting(b.group == nil && !b.organizing && b.pending == nil && !b.settings)
+                  .autocorrectionDisabled()
+                  .focused($search).textFieldStyle(.plain).font(.system(size: 16))
+                  .onAppear { search = true }
+                  .onChange(of: b.focus) { search = true }
+                  if !b.query.isEmpty {
+                    Button {
+                      b.query = ""
+                      search = true
+                    } label: {
+                      Image(systemName: "xmark.circle.fill")
+                    }.buttonStyle(.plain)
+                  }
+                }
+                .opacity(b.marked.isEmpty ? 1 : 0)
+                .allowsHitTesting(!b.organizing)
+                .accessibilityHidden(!b.marked.isEmpty)
+                if !b.marked.isEmpty {
+                  HStack(spacing: 12) {
+                    Label(String(b.marked.count), systemImage: "checkmark.circle.fill")
+                      .monospacedDigit()
+                    Button(tr("Hide")) {
+                      let ids = b.marked
+                      b.update { $0.hide(ids, catalog: b.library.catalog) }
+                    }
+                    Button { b.marked.removeAll() } label: {
+                      Image(systemName: "xmark.circle.fill")
+                    }.accessibilityLabel(tr("Cancel"))
                   }.buttonStyle(.plain)
                 }
-              }.padding(.horizontal, 16).frame(width: 272, height: 40).glassEffect(.regular)
-                .modifier(ControlFocus(motion: b.entrance))
-                .allowsHitTesting(!b.organizing)
-                .position(x: s.width / 2, y: s.height * 0.085)
+              }
+              .transaction { $0.animation = nil }
+              .padding(.horizontal, 16).frame(width: 272, height: 40)
+              .glassEffect(.regular)
+              .modifier(ControlFocus(motion: b.entrance))
+              .position(x: s.width / 2, y: s.height * 0.085)
               GridView(b: b, m: m)
               Dots(b: b).modifier(ControlFocus(motion: b.entrance))
                 .position(x: s.width / 2, y: s.height * 0.895)

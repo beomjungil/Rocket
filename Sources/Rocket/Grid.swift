@@ -75,6 +75,7 @@ struct Cell: View {
   let active: Bool
   var thumbnail: CGFloat = 0
   var organizing = false
+  var marked = false
   @State private var hover = false
   @State private var edgeTask: Task<Void, Never>?
   var body: some View {
@@ -93,13 +94,23 @@ struct Cell: View {
     .frame(width: m.w - 4, height: min(m.h - 2, m.icon + 30))
     .background(
       RoundedRectangle(cornerRadius: 20).fill(
-        .white.opacity(active || b.target == tile.id ? 0.19 : 0))
+        .white.opacity(active || marked || b.target == tile.id ? 0.19 : 0))
     )
     .contentShape(Rectangle())
-    .opacity(b.drag?.id == tile.id ? 0.25 : 1)
+    .opacity(b.drag?.id == tile.id || (marked && b.drag.map { b.marked.contains($0.id) } == true) ? 0.25 : 1)
+    .overlay {
+      if marked {
+        Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+          .foregroundStyle(.white, Color.accentColor).font(.title2)
+          .offset(x: m.icon * 0.35, y: m.icon * 0.34 - 9).allowsHitTesting(false)
+      }
+    }
+    .accessibilityAddTraits(marked ? .isSelected : [])
     .onHover { hover = $0 }
     .onTapGesture {
-      if b.pending == nil && !b.organizing { b.open(tile) }
+      guard b.pending == nil else { return }
+      if b.organizing && !tile.folder { b.toggleSelection(tile) }
+      else { b.open(tile) }
     }
     .simultaneousGesture(
       LongPressGesture(minimumDuration: 0.55, maximumDistance: 5).onEnded { _ in
@@ -107,23 +118,30 @@ struct Cell: View {
       }
     )
     .accessibilityAddTraits(.isButton)
-    .accessibilityAction { b.open(tile) }
+    .accessibilityAction { if organizing && !tile.folder { b.toggleSelection(tile) } else { b.open(tile) } }
     .gesture(
       DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
         .onChanged { v in
           guard b.query.isEmpty, b.pending == nil else { return }
-          b.drag = tile
-          b.point = v.location
-          b.target = groupTarget(v.location)?.id
+          if b.drag == nil {
+            if !marked { b.marked.removeAll() }
+            edgeTask?.cancel()
+            edgeTask = nil
+            b.pointer.sourcePage = b.current
+            b.drag = tile
+          }
+          b.pointer.point = v.location
+          let target = groupTarget(v.location)?.id
+          if target != b.target { b.target = target }
           let x = v.location.x
           let direction = x < 0 ? -1 : x > m.area.width ? 1 : 0
           if direction == 0 {
             edgeTask?.cancel()
             edgeTask = nil
-          } else if edgeTask == nil && b.normal {
+          } else if edgeTask == nil {
             edgeTask = Task { @MainActor in
               try? await Task.sleep(for: .milliseconds(430))
-              if !Task.isCancelled && b.drag != nil { b.go(b.page + direction) }
+              if !Task.isCancelled && b.drag?.id == tile.id { b.go(b.current + direction) }
             }
           }
         }.onEnded { v in
@@ -133,17 +151,7 @@ struct Cell: View {
           b.drag = nil
           b.target = nil
           if let i = m.slot(v.location) {
-            if let group = b.group {
-              b.update { layout in
-                layout.change(group) { f in
-                  f.apps.removeAll { $0 == tile.id }
-                  f.apps.insert(tile.id, at: min(f.apps.count, i + b.sub * 9))
-                }
-              }
-            } else {
-              let target = groupTarget(v.location)
-              b.update { $0.move(tile, to: b.page, index: i, onto: target) }
-            }
+            b.move(tile, page: b.page, index: i, onto: groupTarget(v.location))
           } else if b.group != nil {
             extract()
           }
@@ -164,6 +172,10 @@ struct Cell: View {
     .contextMenu {
       if b.query.isEmpty { Button(tr("Edit Apps", "앱 편집")) { b.organize(true) } }
       if !tile.folder {
+        Button(tr("Hide")) {
+          let ids = Set(b.batch(tile).map(\.id))
+          b.update { $0.hide(ids, catalog: b.library.catalog) }
+        }
         if Cleaner.allowed(tile) {
           Button(tr("Uninstall…", "앱 삭제…"), role: .destructive) {
             b.review(tile)
@@ -179,9 +191,9 @@ struct Cell: View {
       if b.normal {
         Menu(tr("Move to Page", "페이지로 이동")) {
           ForEach(0..<b.count, id: \.self) { p in
-            Button("\(p+1)") { b.update { $0.move(tile, to: p, index: 0) } }.disabled(p == b.page)
+            Button("\(p+1)") { b.move(tile, page: p, index: 0) }.disabled(p == b.page)
           }
-          Button(tr("New Page", "새 페이지")) { b.update { $0.move(tile, to: b.count, index: 0) } }
+          Button(tr("New Page", "새 페이지")) { b.move(tile, page: b.count, index: 0) }
         }
         if tile.folder {
           Button(tr("Rename", "이름 변경")) {
@@ -203,9 +215,11 @@ struct Cell: View {
   }
   func extract() {
     guard let group = b.group else { return }
+    let batch = b.batch(tile)
+    let ids = Set(batch.map(\.id))
     b.update { layout in
-      layout.change(group) { $0.apps.removeAll { $0 == tile.id } }
-      layout.insert(tile, page: b.page, at: 0)
+      layout.change(group) { $0.apps.removeAll { ids.contains($0) } }
+      for app in batch.reversed() { layout.insert(app, page: b.page, at: 0) }
       layout.clean(b.library.catalog)
     }
   }
@@ -215,7 +229,7 @@ struct Cell: View {
     }
     let c = m.center(i)
     let t = b.tiles(b.page)[i]
-    return t.id != tile.id && hypot(c.x - p.x, c.y - 9 - p.y) < m.icon * 0.33 ? t : nil
+    return t.id != tile.id && !b.marked.contains(t.id) && hypot(c.x - p.x, c.y - 9 - p.y) < m.icon * 0.33 ? t : nil
   }
 }
 
@@ -285,7 +299,7 @@ struct GridView: View {
     ZStack {
       ZStack {
         ForEach(0..<total, id: \.self) { p in
-          if abs(p - page) <= 1 || b.drag != nil || (m.folder && p == 0) {
+          if abs(p - page) <= 1 || (active && b.drag != nil && p == b.pointer.sourcePage) || (m.folder && p == 0) {
             let tiles =
               home ? b.layout.pages[p] : Array(apps.dropFirst(p * capacity).prefix(capacity))
             ZStack(alignment: .topLeading) {
@@ -293,7 +307,7 @@ struct GridView: View {
                 Cell(
                   b: b, tile: t, m: m, active: active && p == page && b.selected == i,
                   thumbnail: thumbnail,
-                  organizing: b.organizing && active && p == page && b.pending == nil
+                  organizing: b.organizing && active && p == page && b.pending == nil, marked: b.marked.contains(t.id)
                 )
                 .opacity(!m.folder && b.group == t.id ? 0 : 1)
                 .modifier(
@@ -310,7 +324,12 @@ struct GridView: View {
         }
       }.modifier(Sliding(slide: b.slide, enabled: active))
       if active, let tile = b.drag {
-        Icon(tile: tile, side: m.icon * 1.07, lib: b.library).shadow(radius: 10).position(b.point)
+        Icon(tile: tile, side: m.icon * 1.07, lib: b.library)
+          .overlay(alignment: .topTrailing) {
+            if b.marked.count > 1 && b.marked.contains(tile.id) {
+              Text(String(b.marked.count)).font(.headline).padding(8).background(Color.accentColor, in: Circle())
+            }
+          }.shadow(radius: 10).modifier(DragPosition(pointer: b.pointer))
           .allowsHitTesting(false)
       }
     }.frame(width: m.area.width, height: m.area.height).coordinateSpace(name: "grid")
@@ -337,4 +356,15 @@ private struct Wiggle: ViewModifier {
         }
       }
   }
+}
+
+// Keep mouse-move updates local to the floating icon.
+@MainActor final class DragPointer: ObservableObject {
+  @Published var point = CGPoint.zero
+  var sourcePage = 0
+}
+
+private struct DragPosition: ViewModifier {
+  @ObservedObject var pointer: DragPointer
+  func body(content: Content) -> some View { content.position(pointer.point) }
 }

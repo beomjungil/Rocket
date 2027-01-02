@@ -25,7 +25,7 @@ Rocket opens over your current workspace. As you pinch, the windows behind it bl
 - **Make the grid yours.** Choose 4–12 columns and 3–8 rows, arrange apps across pages, and group them in folders.
 - **Edit in place.** Press and hold an icon to rearrange apps. Drag one app onto another to create a folder.
 - **Review before removing.** Right-click an app and choose **Uninstall** to review related files. Select what to move to the Trash before confirming.
-- **Choose a Dock icon.** Pick one of four designs in Settings. Rocket saves your choice to the app in Finder so it stays visible after you quit.
+- **Choose a Dock icon.** Pick one of three designs in Settings. Rocket saves your choice to the app in Finder so it stays visible after you quit.
 
 ## Quick start
 
@@ -49,9 +49,17 @@ When you dismiss the grid, Rocket stays available for the shortcut and trackpad 
 
 **If macOS also opens Apps**, turn off **Apps** in System Settings → Trackpad → More Gestures. Rocket leaves your system gesture settings alone. Trackpad support uses Apple's private MultitouchSupport framework and may vary across macOS releases.
 
+## Organizing apps
+
+- **Select multiple apps.** In Edit Apps, click apps to select them across pages. Drag a checked icon to move the selection, drop it onto another app to create a folder, or use Move to Page.
+- **Hide apps.** Right-click an app and choose Hide. Hidden apps stay installed and disappear from Rocket searches. Restore them from Settings → Grid → Hidden Apps.
+- **Add to the Dock.** Drag one app toward the screen edge where your Dock lives, then drop it into the Dock.
+- **Group by Category.** Preview groups in Settings → Grid. Rocket groups loose apps with matching categories and keeps existing folders intact.
+- **Back up your layout.** Save a JSON file from Settings → Grid. It contains app paths, folder names, grid dimensions and hidden apps. Restoring matches installed apps by path and appends newly installed apps. Close Settings and press **⌘ Z** to undo layout changes.
+
 ## Updates
 
-Rocket 1.2.0 introduces [Sparkle](https://sparkle-project.org/) updates. If you use an older version, quit Rocket and install the latest DMG once. Open Rocket from Applications and press **⌘ ,** to see the installed version and **Check for Updates…**.
+Rocket 1.2.0 introduced [Sparkle](https://sparkle-project.org/) updates. If you use an older version, quit Rocket and install the latest DMG once. Open Rocket from Applications and press **⌘ ,** to see the installed version and **Check for Updates…**.
 
 Automatic checks and automatic installation are both off by default. Turn on automatic checks to receive update notifications. Enable automatic downloads and installation if you want Rocket to install updates when you quit. Turning off automatic checks also turns off automatic installation.
 

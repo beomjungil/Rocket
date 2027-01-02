@@ -283,7 +283,11 @@ let apps = (0..<78).map { Tile("/\($0).app", "App \($0)") }
   let defaults = try #require(UserDefaults(suiteName: suite))
   defer { defaults.removePersistentDomain(forName: suite) }
   #expect(Board(storage: defaults).iconChoice == .silverRocket)
-  for (value, icon) in [RocketIcon.grid, .launchpad, .apps, .silverRocket].enumerated() {
+  defaults.set(0, forKey: "iconChoice")
+  #expect(Board(storage: defaults).iconChoice == .silverRocket)
+  #expect(defaults.integer(forKey: "iconChoice") == 3)
+  #expect(RocketIcon.allCases == [.launchpad, .apps, .silverRocket])
+  for (value, icon) in [(1, RocketIcon.launchpad), (2, .apps), (3, .silverRocket)] {
     defaults.set(value, forKey: "iconChoice")
     #expect(Board(storage: defaults).iconChoice == icon)
     #expect(defaults.integer(forKey: "iconChoice") == value)
@@ -296,7 +300,7 @@ let apps = (0..<78).map { Tile("/\($0).app", "App \($0)") }
   defer { try? FileManager.default.removeItem(at: app) }
   let icon = NSWorkspace.shared.icon(forFile: "/System/Applications/Calculator.app")
   let override = app.appendingPathComponent("Icon\r").path
-  #expect(RocketIcon.grid.persist(icon, at: app))
+  #expect(RocketIcon.launchpad.persist(icon, at: app))
   #expect(FileManager.default.fileExists(atPath: override))
   #expect(RocketIcon.silverRocket.persist(icon, at: app))
   #expect(!FileManager.default.fileExists(atPath: override))
