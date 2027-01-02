@@ -106,7 +106,7 @@
                   fill="none"
                 />
                 <path d="M10 7.5v9l7-4.5Z" fill="currentColor" /></svg
-              ><span data-i18n="watch">Watch Demo</span></a
+              ><span id="watch-label" data-i18n="watch">Watch Demo</span></a
             >
           </div>
           <small data-i18n="requirements">macOS 26+ · Apple silicon</small>
@@ -126,8 +126,11 @@
       <section id="demo">
         <h2 data-i18n="two">Two ways to launch.</h2>
         <div class="modes">
-          <button aria-pressed="true" data-i18n="full">Full Screen</button
-          ><button aria-pressed="false" data-i18n="compact">Compact</button>
+          <button aria-pressed="true" id="mode-full" data-i18n="full">
+            Full Screen</button
+          ><button aria-pressed="false" id="mode-compact" data-i18n="compact">
+            Compact
+          </button>
         </div>
         <article>
           <div class="screen">

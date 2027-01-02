@@ -1,27 +1,75 @@
 const modes = document.querySelectorAll(".modes button");
 const demos = document.querySelectorAll("article");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const inView = new Set();
+const manuallyPaused = new WeakSet();
+const videos = document.querySelectorAll("#demo video");
+
+function syncVideo(video) {
+  const visible =
+    inView.has(video) && !video.closest("article").hidden && !document.hidden;
+  if (!visible) {
+    video.pause();
+  } else if (!manuallyPaused.has(video) && !reduced.matches) {
+    video.muted = true;
+    video.play().catch(() => {});
+  }
+}
+
 function select(index) {
   demos.forEach((demo, i) => {
     demo.hidden = i !== index;
     modes[i].setAttribute("aria-pressed", String(!demo.hidden));
-    const video = demo.querySelector("video");
-    if (demo.hidden) video.pause();
-    else if (!reduced.matches) video.play().catch(() => {});
+    syncVideo(demo.querySelector("video"));
   });
 }
 modes.forEach((button, i) => (button.onclick = () => select(i)));
 document
   .querySelectorAll('a[href="#demo"]')
   .forEach((a) => (a.onclick = () => select(0)));
-const visibility = new IntersectionObserver((entries) => {
-  for (const { target, isIntersecting } of entries) {
-    if (!isIntersecting && target.currentTime > 0) target.pause();
-  }
-});
-document
-  .querySelectorAll("video")
-  .forEach((video) => visibility.observe(video));
+
+const visibility = new IntersectionObserver(
+  (entries) => {
+    for (const { target, intersectionRatio } of entries) {
+      if (intersectionRatio >= 0.2) inView.add(target);
+      else inView.delete(target);
+      syncVideo(target);
+    }
+  },
+  { threshold: 0.2 },
+);
+
+for (const video of videos) {
+  video.muted = true;
+  const button = document.createElement("button");
+  button.className = "playback";
+  button.setAttribute("aria-pressed", "false");
+  const label = video.getAttribute("aria-describedby");
+  button.setAttribute("aria-labelledby", "watch-label mode-" + label);
+  video.after(button);
+  video.controls = false;
+  video.onplay = () => button.setAttribute("aria-pressed", "true");
+  video.onpause = () => button.setAttribute("aria-pressed", "false");
+  button.onclick = video.onclick = () => {
+    if (video.paused) {
+      manuallyPaused.delete(video);
+      video.play().catch(() => {
+        video.controls = true;
+      });
+    } else {
+      manuallyPaused.add(video);
+      video.pause();
+    }
+  };
+  visibility.observe(video);
+}
+document.addEventListener("visibilitychange", () => videos.forEach(syncVideo));
+reduced.addEventListener("change", () =>
+  videos.forEach((video) => {
+    if (reduced.matches) video.pause();
+    else syncVideo(video);
+  }),
+);
 
 fetch("/sponsors.json")
   .then((response) => (response.ok ? response.json() : null))

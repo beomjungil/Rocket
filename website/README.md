@@ -1,8 +1,8 @@
 # Rocket website
 
-The bilingual static site lives in `public/`. Serve it locally with
+The multilingual static site lives in `public/`. Serve it locally with
 `python3 -m http.server 7529 --bind 127.0.0.1 --directory public` from this directory.
-The videos are silent excerpts from the 1.5.1 review recording.
+The silent demos loop in view, starting with Full Screen. Reduced motion requires manual playback. Compact shows the Rocket panel above a staged Dock to keep personal apps and badges private.
 
 ## Release checklist
 
@@ -19,4 +19,4 @@ The repository uses `.github/FUNDING.yml`. The landing page asks its own Worker 
 
 Edit the UTF-8 pipe-delimited rows in `copy.txt`. Run `python3 generate-locales.py` from this directory after changing the copy or the app's localization files. Commit the generated `public/locales.js` with the source. The builder checks that every app locale has a translation and reuses Rocket's mode names and settings labels.
 
-The browser follows the visitor's ordered language preferences, falling back to English. The globe menu stores an explicit override locally. Selecting Automatic clears it. The videos are original recordings of the Korean app UI.
+The browser follows the visitor's ordered language preferences, falling back to English. The globe menu stores an explicit override locally. Selecting Automatic clears it. The recorded UI is Korean in Full Screen and English in Compact.
