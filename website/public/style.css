@@ -419,7 +419,7 @@ footer {
   #demo {
     padding: 54px 6% 0;
   }
-  video[src="compact.mp4"] {
+  video[src="demo-compact.mp4"] {
     aspect-ratio: 4/5;
   }
   .modes {
