@@ -46,6 +46,23 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   var finderCopy = false
   var dockEdge = DockEdge.bottom
   private var openingFocus: OpeningFocus?
+  private var compactClick = CompactClick()
+  private var outsideMonitor: Any?
+
+  private func monitorOutsideClicks(_ enabled: Bool) {
+    if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
+    outsideMonitor = nil
+    guard enabled else { return }
+    let openedAt = ProcessInfo.processInfo.systemUptime
+    outsideMonitor = NSEvent.addGlobalMonitorForEvents(
+      matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+    ) { [weak self] event in
+      guard let self, event.timestamp >= openedAt, self.compact, self.b.visible,
+        !self.b.settings, self.b.pending == nil, self.panel.attachedSheet == nil else { return }
+      self.dismiss()
+    }
+  }
+
   var lastScan = Date.distantPast
   private var tracking: (device: UInt, inward: Bool)?
   let backdrop = NSVisualEffectView()
@@ -109,21 +126,29 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     panel.animationBehavior = .none
     if LauncherMode.current() == .fullScreen { installFullScreen() }
     b.close = { [weak self] in self?.dismiss() }
+    b.$pending.removeDuplicates().dropFirst().sink { [weak self] value in
+      guard let self, self.compact, self.b.visible else {return}
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.b.pending == value else {return}
+        self.reviewChanged()
+      }
+    }.store(in: &observers)
     b.$settings.removeDuplicates().dropFirst().sink { [weak self] value in
       DispatchQueue.main.async {
         guard let self, self.b.settings == value else { return }
         self.settingsChanged()
       }
     }.store(in: &observers)
-    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown,.rightMouseDown]) { [weak self] e in
-      guard let self, self.compact, self.b.visible, !self.b.settings, e.window === self.panel,
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] e in
+      guard let self, self.compact, self.b.visible, !self.b.settings, self.b.pending == nil, e.window === self.panel,
         !self.panel.contentLayoutRect.insetBy(dx:16,dy:16).contains(e.locationInWindow) else {return e}
       self.dismiss()
       return nil
     }
     b.$layout.map { $0.appearance.blur }.removeDuplicates()
       .sink { [weak self] in self?.backdrop.alphaValue = $0 }.store(in: &observers)
-    b.$visible.removeDuplicates().sink { visible in
+    b.$visible.sink { [weak self] visible in
+      self?.monitorOutsideClicks(visible && self?.compact == true)
       if !visible { Integrations.shared.recording = false }
       AppStatus.shared.display(visible)
     }.store(in: &observers)
@@ -139,10 +164,22 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
         Integrations.shared.capture(e)
         return nil
       }
-      if self.compact && !self.b.settings {
-        guard e.type == .keyDown else {return e}
+      if self.compact && !self.b.settings && self.b.pending == nil {
+        guard e.type == .keyDown else { return e }
+        if let field = self.panel.firstResponder as? NSTextView, field.hasMarkedText() { return e }
+        if self.compactModel.all,
+           e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty {
+          switch e.keyCode {
+          case 125, 126:
+            self.compactModel.moveSelection(e.keyCode == 125 ? 1 : -1)
+            return nil
+          case 36, 76:
+            if !e.isARepeat { self.compactModel.launchSelection() }
+            return nil
+          default: break
+          }
+        }
         if e.keyCode == 53 {
-          if let field = self.panel.firstResponder as? NSTextView, field.hasMarkedText() {return e}
           self.compactModel.back()
           return nil
         }
@@ -185,7 +222,19 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    if !welcome.returnFromSettings(), !b.visible { show(fromLaunch: true) }
+    guard !welcome.returnFromSettings() else { return false }
+    if compact && !b.settings && b.pending == nil && !welcome.active {
+      if compactClick.alreadyHandled() { return false }
+      if b.visible {
+        // A Launch Services activation retry is not a second Dock click.
+        guard panel.attachedSheet == nil,
+          CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown) < 1
+        else { return false }
+        dismiss()
+        return false
+      }
+    }
+    if !b.visible { show(fromLaunch: true) }
     return false
   }
   func applicationDidResignActive(_ notification: Notification) {
@@ -215,7 +264,10 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   func applicationDidChangeScreenParameters(_ notification: Notification) {
     welcome.resize()
     if b.visible, let screen = panel.screen {
-      if compact { dockPoint = nil; settingsChanged() } else { resize(screen) }
+      if compact {
+        dockPoint = nil
+        if b.pending == nil { settingsChanged() }
+      } else { resize(screen) }
     }
   }
   func resize(_ screen: NSScreen) {
@@ -321,6 +373,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     openingCorner = corner
     compact = LauncherMode.current() == .compact
     if compact {
+      compactClick.mark()
       let point = NSEvent.mouseLocation
       let area = screen.visibleFrame
       let nearDock = switch dockEdge {
@@ -402,6 +455,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     guard b.visible else { return }
     let token = generation
     openingFocus = nil
+    if compact && !b.settings { compactClick.mark() }
     b.visible = false
     animate(opening: false, settling: settling)
     DispatchQueue.main.asyncAfter(deadline: .now() + (b.reduce ? 0.15 : (settling ? 0.20 : 0.31))) {

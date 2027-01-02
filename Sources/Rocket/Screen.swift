@@ -56,6 +56,7 @@ struct FolderView: View {
           plate.shape
         )
         .onTapGesture {}
+        .modifier(PageSwipe(b:b, folder:true))
         GridView(
           b: b, m: Metrics(area: geometry.grid, folder: true),
           folder: tile,
@@ -265,6 +266,7 @@ struct Screen: View {
         Color.black.opacity(b.overview ? 0.46 : (opaque ? 0.38 : 0.19))
           .contentShape(Rectangle())
           .onTapGesture { b.back() }
+          .modifier(PageSwipe(b:b, folder:false))
         if !b.overview {
           ZStack {
             Group {
@@ -392,5 +394,42 @@ private struct ModalLayer: View {
       b.reduce
         ? .linear(duration: 0.13)
         : shown ? .spring(duration: 0.3, bounce: 0.04) : .easeInOut(duration: 0.19), value: shown)
+  }
+}
+
+// Only the space behind cells owns this gesture. Dragging a cell still moves it.
+private struct PageSwipe: ViewModifier {
+  let b: Board
+  let folder: Bool
+  @GestureState private var dragging = false
+  @State private var active = false
+
+  func body(content: Content) -> some View {
+    content.simultaneousGesture(
+      DragGesture(minimumDistance: 6, coordinateSpace: .global)
+        .updating($dragging) { _, state, _ in state = true }
+        .onChanged { value in
+          guard folder == (b.group != nil), !folder || b.expanded, b.visible,
+            b.drag == nil, !b.overview, !b.settings, b.pending == nil, b.customizing == nil,
+            b.count > 1 else { return }
+          let delta = value.translation
+          guard active || abs(delta.width) > abs(delta.height) else { return }
+          active = true
+          let span = folder ? FolderGeometry(side: FolderGeometry.side(forHeight: b.height)).viewport.width : b.width
+          b.slide.pan(delta.width, page: b.current, count: b.count, width: span)
+        }
+        .onEnded { value in
+          guard active else { return }
+          active = false
+          let span = folder ? FolderGeometry(side: FolderGeometry.side(forHeight: b.height)).viewport.width : b.width
+          b.go(b.current + Slide.pageDelta(distance:value.translation.width, predicted:value.predictedEndTranslation.width,width:span))
+        }
+    )
+    .onChange(of: dragging) {
+      if !dragging && active {
+        active = false
+        withAnimation(b.motion) { b.slide.reset() }
+      }
+    }
   }
 }

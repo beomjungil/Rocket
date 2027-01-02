@@ -6,15 +6,32 @@ private let motion = Animation.timingCurve(0.2, 0.76, 0.2, 1, duration: 0.36)
 
 @MainActor final class CompactModel: ObservableObject {
   let b: Board
+  let storage: UserDefaults
+  var groupKeys: [String] = []
+  @Published var editing = false
   @Published var folder: Int?
   @Published var text = "" { didSet { updateMatches() } }
   @Published var list = false
   @Published var groups: [(String, [String])] = []
   @Published var matches: [String] = []
+  @Published private(set) var selectedID: String?
+
+  func moveSelection(_ delta: Int) {
+    guard !matches.isEmpty else { return }
+    let current = selectedID.flatMap { matches.firstIndex(of: $0) } ?? 0
+    selectedID = matches[min(matches.count - 1, max(0, current + delta))]
+  }
+
+  func launchSelection() {
+    if !editing, all, let selectedID { launch(selectedID) }
+  }
   var apps: [String] = []
   var all: Bool { list || !text.isEmpty }
   var lib: Library { b.library }
-  init(_ board: Board) { b = board }
+  init(_ board: Board, storage: UserDefaults = .standard) {
+    b = board
+    self.storage = storage
+  }
   func title(_ id: String) -> String { lib.catalog[id].map(lib.title) ?? "" }
   func launch(_ id: String) {
     guard let tile = lib.catalog[id], !b.layout.hidden.contains(id) else { return }
@@ -22,6 +39,8 @@ private let motion = Animation.timingCurve(0.2, 0.76, 0.2, 1, duration: 0.36)
   }
   func updateMatches() {
     matches = text.isEmpty ? apps : lib.search(text, excluding: b.layout.hidden).map(\.id)
+    if !text.isEmpty && editing { matches = ordered(matches, key: "list") }
+    selectedID = matches.first
   }
   func prepare() {
     let ids = b.layout.all.filter { $0.rule == nil }.flatMap(\.apps).filter {
@@ -30,6 +49,7 @@ private let motion = Animation.timingCurve(0.2, 0.76, 0.2, 1, duration: 0.36)
     apps = lib.catalog.keys.filter { !b.layout.hidden.contains($0) }.sorted {
       title($0).localizedStandardCompare(title($1)) == .orderedAscending
     }
+    apps = ordered(apps, key: "list")
     // Stable sorting keeps the user’s layout order for ties and new installs.
     let ranked = ids.sorted { lib.launches[$0, default: 0] > lib.launches[$1, default: 0] }
     let recent = ids.filter { lib.recent[$0] != nil }.sorted {
@@ -76,14 +96,25 @@ private let motion = Animation.timingCurve(0.2, 0.76, 0.2, 1, duration: 0.36)
       items.append((title, buckets[i]))
     }
     reset()
-    groups = items.filter { !$0.1.isEmpty }
+    let keys = [
+      "suggestions", recent.isEmpty ? "utilities" : "recent", "productivity", "social",
+      "creativity", "entertainment",
+    ]
+    let active = zip(keys, items).filter { !$0.1.1.isEmpty }
+    groupKeys = active.map { $0.0 }
+    groups = active.map { key, item in (item.0, ordered(item.1, key: key)) }
   }
   func reset() {
+    editing = false
     folder = nil
     list = false
     text = ""
   }
   func back() {
+    if editing {
+      editing = false
+      return
+    }
     if all || folder != nil {
       withAnimation(b.reduce ? nil : motion) { reset() }
     } else {
@@ -104,22 +135,22 @@ struct CompactRoot: View {
   }
 }
 private struct Item: View {
-  let model: CompactModel
+  @ObservedObject var model: CompactModel
+  let group: Int
   let id: String
   let side: CGFloat
   @State var hover = false
   var body: some View {
-    Button {
-      model.launch(id)
-    } label: {
-      if let tile = model.lib.catalog[id] {
-        Icon(tile: tile, side: side, lib: model.lib)
-          .overlay { if side > 40 { AppIndicators(path: id) } }
-          .scaleEffect(hover ? 1.08 : 1).animation(.easeOut(duration: 0.13), value: hover)
-          .contentShape(Rectangle())
-      }
-    }.buttonStyle(.plain).onHover { hover = $0 }.help(model.title(id)).accessibilityLabel(
-      model.title(id))
+    if let tile = model.lib.catalog[id] {
+      Icon(tile: tile, side: side, lib: model.lib)
+        .overlay { if side > 40 { AppIndicators(path: id) } }
+        .scaleEffect(hover && !model.editing ? 1.08 : 1).animation(
+          .easeOut(duration: 0.13), value: hover
+        )
+        .modifier(Wiggle(on: side > 40 && model.editing && !model.b.reduce, seed: id.hashValue))
+        .modifier(CompactActions(m: model, id: id, group: group, preview: side <= 40))
+        .onHover { hover = $0 }.help(model.title(id)).accessibilityLabel(model.title(id))
+    }
   }
 }
 private struct Header: View {
@@ -131,8 +162,9 @@ private struct Header: View {
         Button {
           m.back()
         } label: {
-          Image(systemName: "chevron.left").frame(width: 34, height: 34)
-        }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+          Image(systemName: "chevron.backward").frame(width: 37, height: 37).contentShape(Circle())
+        }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).accessibilityLabel(
+          tr("Back"))
         Spacer()
         Text(m.groups[i].0).font(.system(size: 16, weight: .semibold))
         Spacer()
@@ -143,7 +175,7 @@ private struct Header: View {
           TextField("", text: $m.text, prompt: Text(tr("Search")).foregroundStyle(.secondary))
             .autocorrectionDisabled()
             .textFieldStyle(.plain).font(.system(size: 14)).focused($editing).onSubmit {
-              if let first = m.matches.first { m.launch(first) }
+              m.launchSelection()
             }
           if !m.text.isEmpty {
             Button {
@@ -160,16 +192,21 @@ private struct Header: View {
         } label: {
           Image(systemName: m.all ? "chevron.backward" : "list.bullet").font(
             .system(size: 16, weight: .medium)
-          ).frame(width: 37, height: 37)
+          ).frame(width: 37, height: 37).contentShape(Circle())
         }.help(m.all ? tr("Back") : tr("Apps")).buttonStyle(.plain).glassEffect(
           .regular.interactive(), in: .circle)
       }
-      Button {
-        m.b.configure()
-      } label: {
-        Image(systemName: "gearshape").font(.system(size: 16, weight: .medium)).frame(
-          width: 37, height: 37)
-      }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).help(tr("Settings"))
+      if m.editing {
+        Button(tr("Done")) { m.editing = false }.buttonStyle(.glassProminent)
+      } else {
+        Button {
+          m.b.configure()
+        } label: {
+          Image(systemName: "gearshape").font(.system(size: 16, weight: .medium)).frame(
+            width: 37, height: 37
+          ).contentShape(Circle())
+        }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle).help(tr("Settings"))
+      }
     }.task(id: m.folder) {
       guard m.folder == nil else {
         editing = false
@@ -188,7 +225,15 @@ private struct Category: View {
   let index: Int
   var full: Bool { m.folder == index }
   var ids: [String] { m.groups[index].1 }
-  func expand() { withAnimation(m.b.reduce ? nil : motion) { m.folder = index } }
+  @State private var scrollReady = false
+  func expand() {
+    guard m.folder == nil else { return }
+    withAnimation(m.b.reduce ? nil : motion, completionCriteria: .removed) {
+      m.folder = index
+    } completion: {
+      if full { scrollReady = true }
+    }
+  }
   var body: some View {
     let w: CGFloat = full ? 308 : 144
     let h: CGFloat = full ? 498 : 137
@@ -199,42 +244,38 @@ private struct Category: View {
         .strokeBorder(.white.opacity(scheme == .dark ? 0.12 : 0.35), lineWidth: 0.5)
         .frame(width: w, height: h)
         .contentShape(.rect(cornerRadius: 29)).onTapGesture { if !full { expand() } }
-      ScrollView {
-        VStack(spacing: 0) {
-          ZStack(alignment: .topLeading) {
-            ForEach(Array(apps.prefix(full ? 12 : 7).enumerated()), id: \.element) { k, id in
-              let mini = apps.count > 4 && k >= 3
-              let dx = mini ? CGFloat((k - 3) % 2) * 28 + 16 : CGFloat(k % 2) * 62 - 31
-              let dy = mini ? CGFloat((k - 3) / 2) * 28 + 16 : CGFloat(k / 2) * 59 - 29.5
-              let x = full ? CGFloat(k % 3 - 1) * 96 : dx
-              let y = full ? CGFloat(k / 3) * 110 + 57 : dy + h / 2
-              let side: CGFloat = full ? 70 : mini ? 30 : 61
-              ZStack {
-                Item(model: m, id: id, side: side).allowsHitTesting(full || !mini)
-                Text(m.title(id)).font(.system(size: 12, weight: .medium)).lineLimit(1).frame(
-                  width: 91
-                )
-                .offset(y: 44).opacity(full ? 1 : 0).allowsHitTesting(false)
-              }.frame(width: side, height: side).position(x: x + w / 2, y: y)
-                .opacity(k < 7 || full ? 1 : 0).allowsHitTesting(k < 7 || full)
-            }
-          }.frame(width: w, height: full ? (apps.count > 12 ? 440 : h) : h)
-          if full && apps.count > 12 {
+      // During the morph only move the visible icons. Mount the scrolling grid
+      // at its final size so AppKit never resizes a scroll viewport mid-flight.
+      ZStack {
+        // Keep the same cells alive for the reverse morph, too.
+        let scrolling = full && scrollReady && apps.count > 12
+        ZStack {
+          ForEach(Array(apps.prefix(full ? 15 : 7).enumerated()), id: \.element) { k, id in
+            let mini = apps.count > 4 && k >= 3
+            let dx = mini ? CGFloat((k - 3) % 2) * 28 + 16 : CGFloat(k % 2) * 62 - 31
+            let dy = mini ? CGFloat((k - 3) / 2) * 28 + 16 : CGFloat(k / 2) * 59 - 29.5
+            let x = full ? CGFloat(k % 3 - 1) * 96 : dx
+            let y = full ? CGFloat(k / 3) * 110 + 57 : dy + h / 2
+            cell(id, side: full ? 70 : mini ? 30 : 61, mini: mini)
+              .position(x: x + w / 2, y: y)
+              .transition(.opacity)
+          }
+        }.animation(nil) { view in view.opacity(scrolling ? 0 : 1) }
+        if scrolling {
+          ScrollView {
             LazyVGrid(
               columns: Array(repeating: GridItem(.fixed(96), spacing: 0), count: 3), spacing: 0
             ) {
-              ForEach(apps.dropFirst(12), id: \.self) { id in
-                VStack(spacing: 2) {
-                  Item(model: m, id: id, side: 70)
-                  Text(m.title(id)).font(.system(size: 12, weight: .medium)).lineLimit(1).frame(
-                    width: 91)
-                }.frame(height: 110)
+              ForEach(apps, id: \.self) { id in
+                cell(id, side: 70, mini: false)
+                  .frame(width: 96, height: 110)
               }
-            }.padding(.bottom, 12)
-          }
+            }.padding(.top, 2).padding(.bottom, 12)
+          }.frame(width: 308, height: 498).scrollIndicators(.never).transition(.identity)
         }
-      }.scrollDisabled(!full).scrollIndicators(.hidden).frame(width: w, height: h).clipShape(
-        .rect(cornerRadius: 27))
+      }.frame(width: w, height: h).clipShape(.rect(cornerRadius: 27))
+        .onAppear { if full { scrollReady = true } }
+        .onChange(of: full) { if !full { scrollReady = false } }
       if !full && apps.count > 4 {
         Button(action: expand) {
           Color.clear.frame(width: 58, height: 56).contentShape(Rectangle())
@@ -246,6 +287,14 @@ private struct Category: View {
       }
       .buttonStyle(.plain).offset(y: 82).opacity(full ? 0 : 1).allowsHitTesting(!full)
     }.frame(width: w, height: h)
+  }
+
+  private func cell(_ id: String, side: CGFloat, mini: Bool) -> some View {
+    ZStack {
+      Item(model: m, group: index, id: id, side: side).allowsHitTesting(full || !mini)
+      Text(m.title(id)).font(.system(size: 12, weight: .medium)).lineLimit(1).frame(width: 91)
+        .offset(y: 44).opacity(full ? 1 : 0).allowsHitTesting(false)
+    }.frame(width: side, height: side)
   }
 }
 private struct Drawer: View {
@@ -267,24 +316,32 @@ private struct Drawer: View {
       }.frame(width: W, height: H)
         .opacity(m.all ? 0 : 1).blur(radius: m.all ? 9 : 0).allowsHitTesting(!m.all)
       if m.all {
-        ScrollView {
-          LazyVStack(spacing: 2) {
-            ForEach(m.matches, id: \.self) { id in
-              Button {
-                m.launch(id)
-              } label: {
+        ScrollViewReader { proxy in
+          ScrollView {
+            LazyVStack(spacing: 2) {
+              ForEach(m.matches, id: \.self) { id in
                 HStack(spacing: 12) {
                   if let tile = m.lib.catalog[id] {
                     Icon(tile: tile, side: 43, lib: m.lib).overlay { AppIndicators(path: id) }
+                      .modifier(Wiggle(on: m.editing && !m.b.reduce, seed: id.hashValue))
                   }
                   Text(m.title(id)).font(.system(size: 14, weight: .medium)).lineLimit(1)
                   Spacer()
-                }.padding(.horizontal, 10).frame(height: 51).contentShape(Rectangle())
-              }.buttonStyle(.plain)
+                }.padding(.horizontal, 10).frame(height: 51)
+                  .background(
+                    m.selectedID == id ? Color.accentColor.opacity(0.32) : .clear,
+                    in: .rect(cornerRadius: 12)
+                  )
+                  .contentShape(Rectangle())
+                  .modifier(CompactActions(m: m, id: id, group: nil)).id(id)
+                  .accessibilityAddTraits(m.selectedID == id ? .isSelected : [])
+              }
+              if m.matches.isEmpty {
+                Text(tr("No matching apps")).foregroundStyle(.secondary).padding(.top, 135)
+              }
             }
-            if m.matches.isEmpty {
-              Text(tr("No matching apps")).foregroundStyle(.secondary).padding(.top, 135)
-            }
+          }.onChange(of: m.selectedID) {
+            if let id = m.selectedID { proxy.scrollTo(id) }
           }
         }.id(m.text).frame(width: 304, height: 495).padding(.top, 69).transition(.opacity)
       }
@@ -363,6 +420,25 @@ extension Controller {
     panel.contentView = host
   }
 
+  func reviewChanged() {
+    guard compact, b.visible, let screen = panel.screen else { return }
+    if let tile = b.pending {
+      let host = NSHostingView(rootView: LocalizedRoot(content: CompactReview(b: b, tile: tile)))
+      host.sizingOptions = []
+      let area = screen.visibleFrame
+      let height = min(area.height, 640)
+      panel.appearance = NSAppearance(named: .darkAqua)
+      panel.contentView = host
+      panel.setFrame(
+        CGRect(x: area.midX - 300, y: area.midY - height / 2, width: 600, height: height),
+        display: true)
+    } else {
+      compactModel.refreshAfterReview()
+      presentCompact(on: screen)
+    }
+    panel.makeKeyAndOrderFront(nil)
+  }
+
   func settingsChanged() {
     guard b.visible, let screen = panel.screen ?? NSScreen.main else { return }
     if !b.settings && compact != (LauncherMode.current() == .compact) {
@@ -399,6 +475,17 @@ private struct CompactSettings: View {
   var body: some View {
     Preferences(b: b).padding(16)
       .opacity(appeared ? 1 : 0)
+      .scaleEffect(appeared || b.reduce ? 1 : 0.94)
+      .onAppear { withAnimation(.easeOut(duration: 0.2)) { appeared = true } }
+  }
+}
+
+private struct CompactReview: View {
+  let b: Board
+  let tile: Tile
+  @State private var appeared = false
+  var body: some View {
+    Review(b: b, tile: tile).padding(16).opacity(appeared ? 1 : 0)
       .scaleEffect(appeared || b.reduce ? 1 : 0.94)
       .onAppear { withAnimation(.easeOut(duration: 0.2)) { appeared = true } }
   }

@@ -435,7 +435,7 @@ struct GridView: View {
   }
 }
 
-private struct Wiggle: ViewModifier {
+struct Wiggle: ViewModifier {
   let on: Bool
   let seed: Int
   @ViewBuilder func body(content: Content) -> some View {

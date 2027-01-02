@@ -384,6 +384,15 @@ import SwiftUI
     time = 0
     horizontal = nil
   }
+  func pan(_ distance: CGFloat, page: Int, count: Int, width: CGFloat) {
+    let edge = (page == 0 && distance > 0) || (page == count - 1 && distance < 0)
+    x = max(-width, min(width, distance * (edge ? 0.13 : 1)))
+  }
+  static func pageDelta(distance: CGFloat, predicted: CGFloat, width: CGFloat) -> Int {
+    let projected = distance + (predicted - distance) * 0.4
+    guard abs(projected) > min(86, width * 0.12) else { return 0 }
+    return projected < 0 ? 1 : -1
+  }
   func track(
     _ dx: CGFloat, _ dy: CGFloat, _ now: Double, _ page: Int, _ count: Int, _ width: CGFloat
   ) {
