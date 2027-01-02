@@ -273,13 +273,16 @@ import Combine
   }
   func entrance(_ spread: CGFloat) {
     guard bounds.width > 0 else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     positionRoot(spread)
     applyBlur(spread)
+    CATransaction.commit()
   }
   func applyBlur(_ value: CGFloat? = nil) {
     let s = value ?? b.entrance.spread
     let d = 12 * expanded
-    home.blur(max(d, s * min(11, grid.icon * 0.085)))
+    home.blur(d)
     chrome.blur(max(d, s * 9))
     if b.group != nil { folders.blur(s * 9) }
   }
@@ -289,6 +292,8 @@ import Combine
   }
   func positionRoot(_ spread: CGFloat) {
     let m = grid
+    let radius = min(11, m.icon * 0.085) * spread
+    let scale = 1 + 0.16 * spread
     for (p, cells) in rootCells {
       let offset = (CGFloat(p) - homePosition) * bounds.width
       for (i, c) in cells.enumerated() {
@@ -297,7 +302,13 @@ import Combine
         let x = bounds.midX - m.area.width / 2 + point.x + travel.width + offset
         let y = bounds.midY - m.area.height / 2 + point.y + travel.height
         c.frame = CGRect(center: CGPoint(x: x, y: y), m.w - 4, min(m.h - 2, m.icon + 30))
-        let size = m.icon * (1 + 0.16 * spread) * (b.target == c.tile.id ? 1.1 : 1)
+        // Zoom the icon and its caption as one unit without laying out artwork on every tick.
+        var transform = CATransform3DMakeScale(scale, scale, 1)
+        transform.m41 = c.bounds.midX * (1 - scale)
+        transform.m42 = c.bounds.midY * (1 - scale)
+        c.layer?.sublayerTransform = transform
+        c.blur(radius)
+        let size = m.icon * (b.target == c.tile.id ? 1.1 : 1)
         if c.side != size {
           c.side = size
           c.needsLayout = true

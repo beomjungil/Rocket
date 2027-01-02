@@ -234,13 +234,30 @@ extension Controller {
   }
 }
 
+@MainActor private final class CompactPage: Surface {
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    alphaValue == 0 ? nil : super.hitTest(point)
+  }
+  func show(_ visible: Bool, animated: Bool) {
+    let old = layer?.presentation()?.opacity ?? Float(alphaValue)
+    alphaValue = visible ? 1 : 0
+    guard animated else { return }
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.duration = 0.18
+    fade.fromValue = old
+    fade.toValue = alphaValue
+    fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    layer?.add(fade, forKey: "listTransition")
+  }
+}
+
 @MainActor final class CompactPanel: Surface {
   let model: CompactModel
   let placement: CompactPlacement
   let panel = NSGlassEffectView()
   let body = Surface()
   let header = Surface()
-  let content = Surface()
+  private let content = CompactPage()
   let query = AppSearchField(tr("Search"))
   let motion = Motion()
   var groups = [Surface]()
@@ -248,7 +265,14 @@ extension Controller {
   var cells = [[AppCell]]()
   var rows = [AppCell]()
   var active: Int?
-  var state = ""
+  private var groupIDs: [[String]]?
+  private var showingList: Bool?
+  private let results = CompactPage()
+  private lazy var document = results.scrollBody(
+    CGRect(x: 20, y: 69, width: 304, height: 495), height: 495)
+  private lazy var emptyResults = document.label(
+    tr("No matching apps"), CGRect(x: 0, y: 48, width: 304, height: 22))
+  private var resultIDs: [String]?
   weak var listButton: ActionButton?
   var headerKey = ""
   var scheduled = false
@@ -262,6 +286,7 @@ extension Controller {
     panel.cornerRadius = 36
     panel.contentView = body
     body.put(content, CGRect(x: 0, y: 0, width: W, height: H))
+    body.put(results, content.frame)
     body.put(header, CGRect(x: 0, y: 0, width: W, height: 67))
     query.changed = { m.text = $0 }
     observe(m) { [weak self] in self?.invalidate() }
@@ -342,13 +367,10 @@ extension Controller {
     listButton?.setAccessibilityLabel(help)
     if query.stringValue != m.text { query.stringValue = m.text }
     query.superview?.subviews.last?.isHidden = m.text.isEmpty
-    let next =
-      m.all
-      ? "list" + m.matches.joined(separator: "\n")
-      : "groups" + m.groups.flatMap { $0.1 }.joined(separator: "\n")
-    if state != next {
-      let initial = state.isEmpty
-      state = next
+    if m.all {
+      if resultIDs != m.matches { updateList() }
+    } else if groupIDs != m.groups.map({ $0.1 }) {
+      groupIDs = m.groups.map { $0.1 }
       motion.stop()
       active = nil
       progress = 0
@@ -356,10 +378,14 @@ extension Controller {
       groups = []
       labels = []
       cells = []
-      rows = []
       content.clearViews()
-      if m.all { buildList() } else { buildGroups() }
-      if !initial && !m.b.reduce { content.popIn() }
+      buildGroups()
+    }
+    if showingList != m.all {
+      let animate = showingList != nil && !m.b.reduce
+      showingList = m.all
+      content.show(!m.all, animated: animate)
+      results.show(m.all, animated: animate)
     }
     if !m.all && active != m.folder {
       let index = m.folder ?? active
@@ -388,11 +414,15 @@ extension Controller {
         }
       }
     }
-    for (i, items) in cells.enumerated() {
-      for (j, c) in items.enumerated() {
-        c.update(
-          m.b, editing: m.editing && (i == m.folder || j < 3 || items.count <= 4), selected: false)
+    if !m.all {
+      for (i, items) in cells.enumerated() {
+        for (j, c) in items.enumerated() {
+          c.update(
+            m.b, editing: m.editing && (i == m.folder || j < 3 || items.count <= 4), selected: false
+          )
+        }
       }
+      return
     }
     for row in rows {
       let chosen = row.tile.id == m.selectedID
@@ -434,21 +464,27 @@ extension Controller {
     }
     return c
   }
-  func buildList() {
-    let doc = content.scrollBody(
-      CGRect(x: 20, y: 69, width: 304, height: 495), height: CGFloat(model.matches.count) * 53)
-    if model.matches.isEmpty {
-      doc.label(tr("No matching apps"), CGRect(x: 0, y: 48, width: 304, height: 22))
+  // Keep the scroll view and surviving rows mounted while the query changes.
+  private func updateList() {
+    let ids = model.matches
+    resultIDs = ids
+    var remaining = Dictionary(uniqueKeysWithValues: rows.map { ($0.tile.id, $0) })
+    document.frame.size.height = max(495, CGFloat(ids.count) * 53)
+    emptyResults.isHidden = !ids.isEmpty
+    rows = ids.enumerated().map { i, id in
+      let row = remaining.removeValue(forKey: id) ?? cell(id, nil)
+      if row.superview == nil {
+        row.list = true
+        row.side = 44
+        row.caption.alignment = .natural
+        row.caption.font = .systemFont(ofSize: 14, weight: .medium)
+        document.addSubview(row)
+      }
+      row.frame = CGRect(x: 0, y: i * 53, width: 304, height: 52)
+      return row
     }
-    for (i, id) in model.matches.enumerated() {
-      let row = cell(id, nil)
-      row.list = true
-      row.side = 44
-      row.caption.alignment = .natural
-      row.caption.font = .systemFont(ofSize: 14, weight: .medium)
-      doc.put(row, CGRect(x: 0, y: i * 53, width: 304, height: 52))
-      rows.append(row)
-    }
+    remaining.values.forEach { $0.removeFromSuperview() }
+    document.scroll(.zero)
   }
   func buildGroups() {
     let m = model

@@ -167,12 +167,16 @@ extension NSView {
   private var step: ((CGFloat) -> Void)?
   private var start: CFTimeInterval = 0
   private var duration: Double = 0
+  private var frameLimited = false
+  private var lastTick: CFTimeInterval?
   func stop() {
     link?.invalidate()
     link = nil
     step = nil
   }
-  func run(_ seconds: Double, _ update: @escaping (CGFloat) -> Void) {
+  func run(
+    _ seconds: Double, synchronizeWindow: Bool = false, _ update: @escaping (CGFloat) -> Void
+  ) {
     stop()
     guard seconds > 0, let screen = NSScreen.main else {
       update(1)
@@ -180,6 +184,8 @@ extension NSView {
     }
     start = CACurrentMediaTime()
     duration = seconds
+    frameLimited = synchronizeWindow
+    lastTick = nil
     step = update
     let display = screen.displayLink(target: self, selector: #selector(tick))
     link = display
@@ -187,7 +193,14 @@ extension NSView {
     update(0)
   }
   @objc private func tick() {
-    let fraction = min(1, (CACurrentMediaTime() - start) / duration)
+    let now = CACurrentMediaTime()
+    if frameLimited {
+      // Window activation may block for longer than the entire entrance.
+      // Start with the first display tick and bound catch-up after a stall.
+      start += max(0, now - (lastTick ?? start) - 1.0 / 30)
+      lastTick = now
+    }
+    let fraction = min(1, (now - start) / duration)
     let current = step
     if fraction >= 1 { stop() }
     CATransaction.begin()
@@ -197,12 +210,52 @@ extension NSView {
   }
   static func ease(_ t: CGFloat) -> CGFloat { 1 - pow(1 - t, 3) }
 }
+// The 1.5.1 timing curves describe x as elapsed time and y as movement.
+// Invert x before sampling y, including when settling a partial pinch.
+enum EntranceCurve {
+  case open, close, settle, fadeIn, fadeOut
+  private var points: (CGFloat, CGFloat, CGFloat, CGFloat) {
+    switch self {
+    case .open: return (0.18, 0.69, 0.22, 1)
+    case .close: return (0.43, 0, 0.8, 0.45)
+    case .fadeIn: return (0.2, 0.55, 0.29, 1)
+    case .fadeOut: return (0.42, 0, 0.75, 0.55)
+    case .settle: return (0, 0, 0.58, 1)
+    }
+  }
+
+  func progress(_ time: CGFloat) -> CGFloat {
+    if time <= 0 { return 0 }
+    if time >= 1 { return 1 }
+    let points = self.points
+    func cubic(_ t: CGFloat, _ a: CGFloat, _ b: CGFloat) -> CGFloat {
+      let u = 1 - t
+      return 3 * u * t * (u * a + t * b) + t * t * t
+    }
+    var lo: CGFloat = 0
+    var hi: CGFloat = 1
+    for _ in 0..<18 {
+      let mid = (lo + hi) / 2
+      if cubic(mid, points.0, points.2) < time { lo = mid } else { hi = mid }
+    }
+    return cubic((lo + hi) / 2, points.1, points.3)
+  }
+}
 extension Entrance {
   func stop() { motion.stop() }
-  func animate(to value: CGFloat, duration: Double, settling: Bool) {
+  func animate(
+    window: NSWindow, opening: Bool, reduced: Bool, settling: Bool, completion: @escaping () -> Void
+  ) {
     let from = spread
-    motion.run(from == value ? 0 : duration) { [weak self] t in
-      self?.spread = mix(from, value, settling || value == 0 ? Motion.ease(t) : pow(t, 2))
+    let target: CGFloat = opening || reduced ? 0 : 1
+    let initialAlpha = window.alphaValue
+    let movement: EntranceCurve = settling ? .settle : (opening ? .open : .close)
+    let fade: EntranceCurve = settling ? .settle : (opening ? .fadeIn : .fadeOut)
+    let duration = reduced ? 0.14 : (settling ? 0.19 : (opening ? 0.38 : 0.29))
+    motion.run(duration, synchronizeWindow: true) { [weak self, weak window] t in
+      if from != target { self?.spread = mix(from, target, movement.progress(t)) }
+      window?.alphaValue = mix(initialAlpha, opening ? 1 : 0, fade.progress(t))
+      if t == 1 { completion() }
     }
   }
 }

@@ -7,6 +7,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   static let overlayLevel = NSWindow.Level(
     rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 100)
   let b = Board()
+  private weak var launcher: LauncherView?
   private weak var fullContent: NSView?
   lazy var compactModel = CompactModel(b)
   var compact = false
@@ -99,6 +100,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     backdrop.autoresizingMask = [.width, .height]
     container.addSubview(backdrop)
     let host = LauncherView(b)
+    launcher = host
 
     host.frame = container.bounds
     host.autoresizingMask = [.width, .height]
@@ -319,6 +321,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
         return
       }
       b.entrance.stop()
+
       tracking = (device, inward)
       if inward { show() }
     case .progress(let value):
@@ -347,6 +350,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   func show(fromLaunch: Bool = false, corner: HotCorner = .off, on target: NSScreen? = nil) {
     if needsWelcome || welcome.active { startWelcome(); return }
     generation += 1
+    b.entrance.stop()
     guard
       let screen = target ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
@@ -400,12 +404,20 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     b.visible = true
     panel.contentView?.layoutSubtreeIfNeeded()
     panel.makeKeyAndOrderFront(nil)
+    if !compact { launcher?.render() }
     panel.displayIfNeeded()
     let interactive = tracking != nil
     let presentation = generation
-    DispatchQueue.main.async { [weak self] in
-      guard !interactive, let self, self.generation == presentation, self.b.visible else { return }
-      self.animate(opening: true)
+    if !interactive {
+      // Let AppKit finish activating and committing the initial (spread) layout
+      // before starting the synchronized fade and movement. Never delay a pinch.
+      RunLoop.main.perform(inModes: [.default]) { [weak self] in
+        MainActor.assumeIsolated {
+          guard let self, self.generation == presentation, self.b.visible, self.tracking == nil else { return }
+          CATransaction.flush()
+          self.animate(opening: true)
+        }
+      }
     }
     if !NSApp.isActive { requestActivation() }
   }
@@ -425,41 +437,25 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       }
     }
   }
-  func animate(opening: Bool, settling: Bool = false) {
-    // Only the cells travel. The live material and fixed controls crossfade in place.
-    let duration = b.reduce ? 0.14 : (settling ? 0.19 : (opening ? 0.38 : 0.29))
-    b.entrance.animate(to: opening || b.reduce ? 0 : 1, duration: duration, settling: settling)
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = duration
-      context.timingFunction =
-        settling
-        ? CAMediaTimingFunction(name: .easeOut)
-        : opening
-          ? CAMediaTimingFunction(controlPoints: 0.2, 0.55, 0.29, 1)
-          : CAMediaTimingFunction(controlPoints: 0.42, 0, 0.75, 0.55)
-      panel.animator().alphaValue = opening ? 1 : 0
-    } completionHandler: { [weak self, token = generation] in
-      MainActor.assumeIsolated {
-        guard let self, opening, self.generation == token else { return }
-        self.openingFocus = nil
+  func animate(opening: Bool, settling: Bool = false, forUpdate: Bool = false) {
+    b.entrance.animate(window: panel, opening: opening, reduced: b.reduce, settling: settling) {
+      [weak self, token = generation] in
+      guard let self, self.generation == token, opening == self.b.visible else { return }
+      if opening { self.openingFocus = nil }
+      else {
+        self.panel.orderOut(nil)
+        NSApp.presentationOptions = []
+        if !forUpdate && NSApp.isActive { NSApp.hide(nil) }
       }
     }
   }
   func dismiss(settling: Bool = false, forUpdate: Bool = false) {
     tracking = nil
     guard b.visible else { return }
-    let token = generation
     openingFocus = nil
     if compact && !b.settings { compactClick.mark() }
     b.visible = false
-    animate(opening: false, settling: settling)
-    DispatchQueue.main.asyncAfter(deadline: .now() + (b.reduce ? 0.15 : (settling ? 0.20 : 0.31))) {
-      [weak self] in
-      guard let self, self.generation == token else { return }
-      self.panel.orderOut(nil)
-      NSApp.presentationOptions = []
-      if !forUpdate && NSApp.isActive { NSApp.hide(nil) }
-    }
+    animate(opening: false, settling: settling, forUpdate:forUpdate)
   }
 }
 MainActor.assumeIsolated {

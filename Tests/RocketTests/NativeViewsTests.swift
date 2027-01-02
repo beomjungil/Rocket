@@ -95,3 +95,68 @@ import Testing
   #expect(!source.isHidden)
   #expect(view.rootCells[0]?.first === source)
 }
+
+@MainActor @Test func compactSearchFiltersInPlace() throws {
+  let (b, storage, root) = fixture()
+  let m = CompactModel(b, storage: storage)
+  m.prepare()
+  let panel = CompactPanel(
+    m, CompactPlacement(screen: root.bounds, visible: root.bounds, edge: .bottom, point: nil))
+  root.addSubview(panel)
+  root.layoutSubtreeIfNeeded()
+  let group = try #require(panel.groups.first)
+  let cell = try #require(panel.cells.first?.first)
+  let p = cell.convert(cell.bounds.center, to: root)
+  #expect(panel.hitTest(p) === cell)
+  m.text = "App"
+  panel.render()
+  let first = try #require(panel.rows.first)
+  let scroll = try #require(first.enclosingScrollView)
+  m.text = first.tile.name
+  panel.render()
+  #expect(panel.rows.contains { $0 === first })
+  #expect(first.enclosingScrollView === scroll)
+  #expect(scroll.superview?.layer?.animation(forKey: "pop") == nil)
+  m.text = "zzzzzzz"
+  panel.render()
+  #expect(panel.rows.isEmpty)
+  m.text = "App"
+  panel.render()
+  #expect(panel.rows.first?.enclosingScrollView === scroll)
+  m.reset()
+  panel.render()
+  #expect(panel.groups.first === group)
+}
+
+@MainActor @Test func fullScreenMovementIncludesCaptionAndBlur() throws {
+  let (b, _, root) = fixture()
+  let view = root.put(LauncherView(b), root.bounds)
+  view.render()
+  let c = try #require(view.rootCells[0]?.first)
+  let origin = c.frame.center
+  b.entrance.spread = 0.5
+  #expect(c.frame.midX < origin.x && c.frame.midY < origin.y)
+  #expect(c.layer?.sublayerTransform.m11 == 1.08)
+  #expect(c.caption.superview === c)
+  #expect(view.home.contentFilters.isEmpty)
+  if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
+    #expect(!c.contentFilters.isEmpty)
+    #expect(!view.chrome.contentFilters.isEmpty)
+  }
+  b.entrance.spread = 0
+  #expect(c.frame.center == origin)
+  #expect(c.contentFilters.isEmpty)
+  #expect(c.layer?.sublayerTransform.m11 == 1)
+}
+
+@Test func entranceTimingMatchesOriginalCurves() {
+  // A cubic Bezier at parameter 0.5 is (3*(p1+p2)+1)/8.
+  for (curve, x, y) in [
+    (EntranceCurve.open, 0.275, 0.75875), (.close, 0.58625, 0.29375),
+    (.fadeIn, 0.30875, 0.70625), (.fadeOut, 0.56375, 0.33125), (.settle, 0.3425, 0.5),
+  ] {
+    #expect(abs(curve.progress(CGFloat(x)) - CGFloat(y)) < 0.00001)
+    #expect(curve.progress(0) == 0)
+    #expect(curve.progress(1) == 1)
+  }
+}
