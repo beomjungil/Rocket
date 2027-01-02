@@ -110,28 +110,10 @@
       <section id="demo">
         <h2 data-ko="두 가지 모드.">Two ways to launch.</h2>
         <div class="modes">
-          <button aria-pressed="true" data-ko="컴팩트">Compact</button
-          ><button aria-pressed="false" data-ko="전체 화면">Full Screen</button>
+          <button aria-pressed="true" data-ko="전체 화면">Full Screen</button
+          ><button aria-pressed="false" data-ko="컴팩트">Compact</button>
         </div>
         <article>
-          <div class="screen">
-            <video
-              controls
-              muted
-              playsinline
-              loop
-              preload="none"
-              poster="compact.jpg"
-              src="compact.mp4"
-              aria-label="Compact"
-              aria-describedby="compact"
-            ></video>
-          </div>
-          <p id="compact" data-ko="Dock에서 바로 열고, 검색하고, 실행하세요.">
-            Search and launch right from the Dock.
-          </p>
-        </article>
-        <article hidden>
           <div class="screen">
             <video
               controls
@@ -150,6 +132,24 @@
             data-ko="모든 앱을 한눈에. 좌우로 쓸어 페이지를 넘기세요."
           >
             See every app. Swipe between pages.
+          </p>
+        </article>
+        <article hidden>
+          <div class="screen">
+            <video
+              controls
+              muted
+              playsinline
+              loop
+              preload="none"
+              poster="compact.jpg"
+              src="compact.mp4"
+              aria-label="Compact"
+              aria-describedby="compact"
+            ></video>
+          </div>
+          <p id="compact" data-ko="Dock에서 바로 열고, 검색하고, 실행하세요.">
+            Search and launch right from the Dock.
           </p>
         </article>
       </section>
