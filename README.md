@@ -24,6 +24,7 @@ Choose **Full Screen** or **Compact** during setup or in **Settings → General 
 
 In Full Screen, Rocket opens over your current workspace. As you pinch, the windows behind it blur and the icons move into place. Reverse the gesture halfway to return to your work. You can also open Rocket from the Dock or with **Control + Option + Space**.
 
+- **Keep your apps in view.** Rocket updates both modes and search results when you add or remove an app in Applications.
 - **Make the grid yours.** Choose 4–12 columns and 3–8 rows, arrange apps across pages, and group them in folders.
 - **Edit in place.** Press and hold an icon to rearrange apps. Drag one app onto another to create a folder.
 - **Review before removing.** Right-click an app and choose **Uninstall** to review related files. Select what to move to the Trash before confirming.
@@ -44,6 +45,7 @@ When you dismiss the grid, Rocket stays available for the shortcut and trackpad 
 | Dismiss with the trackpad | Spread your thumb and three fingers apart |
 | Search | Start typing |
 | Launch the selected app or only result | Return |
+| Turn pages in Full Screen | Drag horizontally across the grid or an icon |
 | View all pages in Full Screen | ⌘ P |
 | Open Settings | ⌘ , |
 | Go back or dismiss | Esc |

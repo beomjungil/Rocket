@@ -31,8 +31,8 @@ cat >"$dest/Info.plist" <<'PLIST'
 <key>CFBundleName</key><string>Rocket</string>
 <key>CFBundleIconFile</key><string>SilverRocket.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>8</string>
-<key>CFBundleShortVersionString</key><string>1.5.1</string>
+<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>2.0.0</string>
 <key>SUFeedURL</key><string>https://github.com/beomjungil/Rocket/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>JTNcqGEfJMu5lmBzpoxoFdpB9mZwgzUIPDzSqrTRu+8=</string>
 <key>SURequireFeedBundleIdentifier</key><true/>
