@@ -114,3 +114,6 @@
 "No matching apps" = "Ingen apper å gruppere";
 "Back Up Layout…" = "Sikkerhetskopier oppsett…";
 "Restore…" = "Gjenopprett…";
+"Open Settings" = "Åpne innstillinger";
+"System & App Protection Override" = "Overstyr system- og appbeskyttelse";
+"Click + to add Rocket.app and review the permission request." = "Klikk på + for å legge til Rocket.app, og se gjennom tillatelsene.";

@@ -114,3 +114,6 @@
 "No matching apps" = "묶을 수 있는 앱이 없습니다";
 "Back Up Layout…" = "배치 백업…";
 "Restore…" = "복원…";
+"Open Settings" = "설정 열기";
+"System & App Protection Override" = "시스템 및 앱 보호 기능 오버라이드";
+"Click + to add Rocket.app and review the permission request." = "+ 버튼으로 Rocket.app을 추가한 다음 요청하는 권한을 확인하세요.";

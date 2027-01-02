@@ -114,3 +114,6 @@
 "No matching apps" = "Ei ryhmiteltäviä appeja";
 "Back Up Layout…" = "Varmuuskopioi asettelu…";
 "Restore…" = "Palauta…";
+"Open Settings" = "Avaa asetukset";
+"System & App Protection Override" = "Järjestelmän ja appien suojauksen ohitus";
+"Click + to add Rocket.app and review the permission request." = "Lisää Rocket.app painamalla + ja tarkista pyydetyt oikeudet.";

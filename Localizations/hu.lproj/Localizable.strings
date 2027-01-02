@@ -114,3 +114,6 @@
 "No matching apps" = "Nincs csoportosítható app";
 "Back Up Layout…" = "Elrendezés mentése…";
 "Restore…" = "Visszaállítás…";
+"Open Settings" = "Beállítások megnyitása";
+"System & App Protection Override" = "A rendszer- és appvédelem felülbírálása";
+"Click + to add Rocket.app and review the permission request." = "A + gombbal adja hozzá a Rocket.appot, és ellenőrizze a kért engedélyeket.";

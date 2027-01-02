@@ -151,7 +151,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
   {
-    if !b.visible { show(fromLaunch: true) }
+    if !welcome.returnFromSettings(), !b.visible { show(fromLaunch: true) }
     return false
   }
   func applicationDidResignActive(_ notification: Notification) {

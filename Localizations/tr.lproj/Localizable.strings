@@ -114,3 +114,6 @@
 "No matching apps" = "Gruplanacak uygulama yok";
 "Back Up Layout…" = "Düzeni yedekle…";
 "Restore…" = "Geri yükle…";
+"Open Settings" = "Ayarları aç";
+"System & App Protection Override" = "Sistem ve uygulama korumasını geçersiz kıl";
+"Click + to add Rocket.app and review the permission request." = "+ simgesiyle Rocket.app’i ekleyin ve istenen izinleri inceleyin.";

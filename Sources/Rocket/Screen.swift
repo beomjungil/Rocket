@@ -70,7 +70,9 @@ struct FolderView: View {
         .allowsHitTesting(b.expanded)
       }.frame(width: w, height: h)
         .offset(full ? .zero : source)
-        .opacity(b.reduce && !b.expanded ? 0 : 1)
+        .animation(FolderHandoff.fade(expanded: b.expanded, reduced: b.reduce)) {
+          $0.opacity(b.expanded ? 1 : 0)
+        }
       // The controls occupy their final coordinates throughout the plate morph.
       Group {
         if b.editing {
@@ -239,7 +241,9 @@ struct Screen: View {
             }
           }
           .frame(width: s.width, height: s.height).clipped()
-          .blur(radius: b.expanded ? 12 : 0)
+          .animation(.easeInOut(duration: b.reduce ? 0.14 : 0.32)) {
+            $0.blur(radius: b.expanded ? 12 : 0)
+          }
           .allowsHitTesting(b.group == nil)
           .accessibilityHidden(b.group != nil)
           .onChange(of: b.group) { if b.group != nil { search = false } }

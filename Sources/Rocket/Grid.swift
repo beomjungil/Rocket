@@ -34,6 +34,7 @@ struct Metrics {
   }
 }
 struct Icon: View {
+  @Environment(\.calendar) private var calendar
   let tile: Tile
   let side: CGFloat
   let lib: Library
@@ -45,25 +46,32 @@ struct Icon: View {
           .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
           .frame(width: side * 0.82, height: side * 0.82)
         ForEach(Array(tile.apps.prefix(9).enumerated()), id: \.element) { i, id in
-          Image(nsImage: lib.icon(id)).resizable().frame(width: side * 0.228, height: side * 0.228)
+          appIcon(id, side: side * 0.228)
             .offset(x: CGFloat(i % 3 - 1) * side * 0.234, y: CGFloat(i / 3 - 1) * side * 0.234)
         }
       }.frame(width: side, height: side)
-    } else if tile.id.hasSuffix("/Calendar.app") {
+    } else {
+      appIcon(tile.id, side: side)
+    }
+  }
+
+  @ViewBuilder private func appIcon(_ id: String, side: CGFloat) -> some View {
+    if id.hasSuffix("/Calendar.app") {
       TimelineView(.periodic(from: .now, by: 60)) { tick in
         VStack(spacing: -side * 0.055) {
           Text(tick.date, format: .dateTime.weekday(.abbreviated)).textCase(.uppercase)
             .font(.system(size: side * 0.139, weight: .semibold)).foregroundStyle(.red)
-          Text(tick.date, format: .dateTime.day()).font(.system(size: side * 0.49, weight: .light))
+          Text(calendar.component(.day, from: tick.date), format: .number)
+            .font(.system(size: side * 0.49, weight: .light))
             .foregroundStyle(.black)
         }.frame(width: side * 0.808, height: side * 0.808)
           .background(.white, in: .rect(cornerRadius: side * 0.188)).shadow(
-            color: .black.opacity(0.25), radius: 2, y: 2
+            color: .black.opacity(0.25), radius: min(2, side * 0.02), y: min(2, side * 0.02)
           )
           .frame(width: side, height: side)
       }
     } else {
-      Image(nsImage: lib.icon(tile.id)).resizable().interpolation(.high).frame(
+      Image(nsImage: lib.icon(id)).resizable().interpolation(.high).frame(
         width: side, height: side)
     }
   }
@@ -108,7 +116,7 @@ struct Cell: View {
     .accessibilityAddTraits(marked ? .isSelected : [])
     .onHover { hover = $0 }
     .onTapGesture {
-      guard b.pending == nil else { return }
+      guard b.pending == nil, b.drag == nil else { return }
       if b.organizing && !tile.folder { b.toggleSelection(tile) }
       else { b.open(tile) }
     }
@@ -282,6 +290,13 @@ struct FolderPagePosition {
     return true
   }
 }
+enum FolderHandoff {
+  static func fade(expanded: Bool, reduced: Bool) -> Animation {
+    if reduced { return .easeInOut(duration: 0.14) }
+    return expanded ? .easeOut(duration: 0.10) : .easeInOut(duration: 0.15).delay(0.21)
+  }
+}
+
 struct GridView: View {
   @ObservedObject var b: Board
   let m: Metrics
@@ -309,7 +324,9 @@ struct GridView: View {
                   thumbnail: thumbnail,
                   organizing: b.organizing && active && p == page && b.pending == nil, marked: b.marked.contains(t.id)
                 )
-                .opacity(!m.folder && b.group == t.id ? 0 : 1)
+                .animation(FolderHandoff.fade(expanded: b.expanded, reduced: b.reduce)) {
+                  $0.opacity(!m.folder && b.group == t.id && b.expanded ? 0 : 1)
+                }
                 .modifier(
                   CellMotion(
                     entrance: p == page && active ? b.entrance : b.stationary, m: m, index: i,
@@ -339,22 +356,19 @@ struct GridView: View {
 private struct Wiggle: ViewModifier {
   let on: Bool
   let seed: Int
-  @State private var tilt = false
-  func body(content: Content) -> some View {
-    let sign = seed.isMultiple(of: 2) ? 1.0 : -1.0
-    content.rotationEffect(.degrees(on ? (tilt ? 1.65 : -1.65) * sign : 0))
-      .onChange(of: on, initial: true) {
-        if on {
-          withAnimation(
-            .easeInOut(duration: 0.115 + Double(seed.magnitude % 5) * 0.006).repeatForever(
-              autoreverses: true)
-          ) { tilt = true }
-        } else {
-          var tx = Transaction()
-          tx.disablesAnimations = true
-          withTransaction(tx) { tilt = false }
-        }
+  @ViewBuilder func body(content: Content) -> some View {
+    // Remove the animation host entirely when editing stops. A repeatForever
+    // transaction can otherwise keep rotating even after its state resets.
+    if on {
+      let sign = seed.isMultiple(of: 2) ? 1.0 : -1.0
+      content.phaseAnimator([-1.65, 1.65]) { icon, degrees in
+        icon.rotationEffect(.degrees(degrees * sign))
+      } animation: { _ in
+        .easeInOut(duration: 0.115 + Double(seed.magnitude % 5) * 0.006)
       }
+    } else {
+      content
+    }
   }
 }
 

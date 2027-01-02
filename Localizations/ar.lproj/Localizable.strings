@@ -114,3 +114,6 @@
 "No matching apps" = "لا توجد تطبيقات للتجميع";
 "Back Up Layout…" = "نسخ التخطيط احتياطيًا…";
 "Restore…" = "استعادة…";
+"Open Settings" = "فتح الإعدادات";
+"System & App Protection Override" = "تجاوز حماية النظام والتطبيقات";
+"Click + to add Rocket.app and review the permission request." = "انقر على + لإضافة Rocket.app وراجع طلب الإذن.";

@@ -107,14 +107,15 @@ import SwiftUI
     needsScan = true
   }
   func organize(_ value: Bool) {
-    guard query.isEmpty, !cleaning else { return }
     if value {
+      guard query.isEmpty, !cleaning else { return }
       home = page
       slide.reset()
       selected = nil
     }
     organizing = value
     if !value {
+      editing = false
       marked.removeAll()
       drag = nil
       target = nil
@@ -232,11 +233,7 @@ import SwiftUI
       return
     }
     if let id = group {
-      guard expanded else {
-        group = nil
-        focus += 1
-        return
-      }
+      guard expanded else { return }
       selected = nil
       withAnimation(folderMotion) {
         slide.reset()

@@ -114,3 +114,6 @@
 "No matching apps" = "Немає програм для групування";
 "Back Up Layout…" = "Зберегти розташування…";
 "Restore…" = "Відновити…";
+"Open Settings" = "Відкрити параметри";
+"System & App Protection Override" = "Перевизначення захисту системи й програм";
+"Click + to add Rocket.app and review the permission request." = "Натисніть +, додайте Rocket.app і перевірте запитані дозволи.";

@@ -98,6 +98,42 @@ enum TrackpadTarget {
   }
 }
 
+enum GestureSettings {
+  static let modern = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+  static let trackpad = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension")!
+  static let privacy = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+
+  static func permissionTitle(modern: Bool = modern) -> String {
+    modern ? tr("System & App Protection Override") : tr("Allow Accessibility…")
+  }
+
+  // A missing preference is not evidence that the gesture is disabled.
+  static func bothOff(_ dock: [String: Any]) -> Bool? {
+    guard let desktop = dock["showDesktopGestureEnabled"] as? Bool,
+          let apps = (dock["showSpotlightGestureEnabled"] ?? dock["showLaunchpadGestureEnabled"]) as? Bool
+    else { return nil }
+    return !desktop && !apps
+  }
+
+  static var bothOff: Bool? {
+    bothOff(UserDefaults.standard.persistentDomain(forName: "com.apple.dock") ?? [:])
+  }
+
+  static func complete(_ stage: TrackpadTarget.Stage?, fallback: Bool?) -> Bool {
+    switch stage {
+    case .permission, .apps, .desktop: false
+    case .off: true
+    default: fallback == true
+    }
+  }
+
+  @MainActor @discardableResult static func open(permission: Bool = false) -> Bool {
+    let workspace = NSWorkspace.shared
+    return workspace.open(permission ? privacy : trackpad)
+      || workspace.open(URL(string: "x-apple.systempreferences:")!)
+  }
+}
+
 @MainActor final class TrackpadGuide {
   private var poll: Task<Void, Never>?
   private let hint = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -107,17 +143,15 @@ enum TrackpadTarget {
   private var stage: TrackpadTarget.Stage?
   private var icon: RocketIcon = .silverRocket
   private var back: (() -> Void)?
+  private var waiting = false
+  var completed: Bool {
+    !waiting && GestureSettings.complete(stage, fallback: GestureSettings.bothOff)
+  }
 
   func start(on screen: NSScreen, guided: Bool, icon: RocketIcon, back: @escaping () -> Void) -> Bool {
-    guard let trackpad = URL(string: "x-apple.systempreferences:com.apple.Trackpad-Settings.extension"),
-      let privacy = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
-    else { return false }
-    let request = guided && !AXIsProcessTrusted()
-    if request {
-      let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
-      _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-    }
-    guard NSWorkspace.shared.open(request ? privacy : trackpad) else { return false }
+    waiting = guided && !AXIsProcessTrusted()
+    guard GestureSettings.open(permission: waiting) else { return false }
+    stage = nil
     self.icon = icon
     self.back = back
     for p in [ring, hint] {
@@ -135,14 +169,14 @@ enum TrackpadTarget {
       RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 2).padding(5))
     poll = Task { [weak self] in
       var appeared = false
-      var waiting = request
-      for _ in 0..<600 {
+      while !Task.isCancelled {
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, let self else { return }
-        if waiting && AXIsProcessTrusted() {
-          waiting = false
+        if self.waiting && AXIsProcessTrusted() {
+          self.waiting = false
+          self.stage = nil
           self.hint.orderOut(nil)
-          guard NSWorkspace.shared.open(trackpad) else { self.back?(); return }
+          guard GestureSettings.open() else { self.back?(); return }
           continue
         }
         guard let app = NSWorkspace.shared.frontmostApplication,
@@ -150,12 +184,12 @@ enum TrackpadTarget {
           self.hint.orderOut(nil)
           self.ring.orderOut(nil)
           if appeared && NSRunningApplication.runningApplications(
-            withBundleIdentifier: "com.apple.systempreferences").isEmpty { break }
+            withBundleIdentifier: "com.apple.systempreferences").isEmpty { self.back?(); return }
           continue
         }
         appeared = true
         let pid = app.processIdentifier
-        let match = await Task.detached(priority: .utility) { [waiting] in
+        let match = await Task.detached(priority: .utility) { [waiting = self.waiting] in
           if waiting {
             return TrackpadTarget.Match(stage: .permission, frame: TrackpadTarget.manual(pid).frame)
           }
@@ -163,7 +197,9 @@ enum TrackpadTarget {
             let match = TrackpadTarget.read(pid)
             if match.frame != nil { return match }
           }
-          return TrackpadTarget.manual(pid)
+          var manual = TrackpadTarget.manual(pid)
+          if GestureSettings.bothOff == true { manual.stage = .off }
+          return manual
         }.value
         guard !Task.isCancelled else { return }
         guard app.isActive else { continue }
@@ -178,7 +214,7 @@ enum TrackpadTarget {
     let target = match.frame.map { Self.appKitRect($0, top: NSScreen.screens.first?.frame.maxY ?? 0) }
     let area = (NSScreen.screens.first { s in target.map { s.frame.intersects($0) } ?? false }
       ?? screen).visibleFrame
-    if let target, match.stage != .manual && match.stage != .permission {
+    if let target, [.more, .desktop, .apps].contains(match.stage) {
       ring.setFrame(target.insetBy(dx: -11, dy: -10), display: true)
       if !ring.isVisible { ring.orderFrontRegardless() }
     } else { ring.orderOut(nil) }
@@ -188,8 +224,9 @@ enum TrackpadTarget {
       let view = NSHostingView(rootView: LocalizedRoot(content: TrackpadHint(stage: match.stage, icon: icon) { [weak self] in
         self?.back?()
       }))
+      let fitted = view.fittingSize
       hint.contentView = view
-      hint.setContentSize(view.fittingSize)
+      hint.setContentSize(fitted)
     }
     let size = hint.frame.size
     let anchor = target ?? CGRect(x: area.maxX - 70, y: area.midY, width: 36, height: 16)
@@ -199,8 +236,8 @@ enum TrackpadTarget {
   }
 
   static func hintOrigin(anchor: CGRect, size: CGSize, area: CGRect) -> CGPoint {
-    let right = anchor.maxX + 18
-    let left = anchor.minX - 18 - size.width
+    let right = anchor.maxX + 46
+    let left = anchor.minX - 46 - size.width
     var x = right + size.width <= area.maxX ? right : left
     var y = anchor.midY - size.height / 2
     if x < area.minX {
@@ -225,36 +262,61 @@ enum TrackpadTarget {
   }
 }
 
-private struct TrackpadHint: View {
+struct TrackpadHint: View {
   let stage: TrackpadTarget.Stage
   let icon: RocketIcon
   let back: () -> Void
-  var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack {
-        AppDragIcon(icon: icon).frame(width: stage == .permission ? 62 : 32, height: stage == .permission ? 62 : 32)
-        Text("Rocket").font(.headline)
-        Spacer()
-        Button(tr("Return to Rocket", "Rocket으로 돌아가기"), action: back).buttonStyle(.glass)
-      }
-      switch stage {
-      case .permission:
-        Text(tr("Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket."))
-      case .more: Text(tr("Select More Gestures.", "‘추가 제스처’를 선택하세요."))
-      case .desktop:
-        Text(tr("First, turn off Show Desktop so you can turn off Apps.",
-                "‘앱’을 끌 수 있도록 먼저 ‘데스크탑 보기’를 꺼주세요."))
-      case .apps: Text(tr("Now turn off Apps.", "이제 ‘앱’을 꺼주세요."))
-      case .off: Label(tr("Show Desktop and Apps are both off.",
-                          "‘데스크탑 보기’와 ‘앱’이 모두 꺼져 있습니다."),
-                       systemImage: "checkmark.circle.fill")
-      case .manual:
-        Text(tr("Trackpad → More Gestures", "트랙패드 → 추가 제스처")).bold()
-        Text(tr("1. Turn off Show Desktop.\n2. Turn off Apps.",
-                "1. ‘데스크탑 보기’를 먼저 끄세요.\n2. ‘앱’을 끄세요.")).lineSpacing(4)
 
+  private var permission: Bool { stage == .permission }
+  var body: some View {
+    VStack(alignment: .leading, spacing: 14) {
+      HStack(spacing: 10) {
+        if permission {
+          AppDragIcon(icon: icon).frame(width: 52, height: 52).clipped()
+        } else {
+          Image(nsImage: icon.image).resizable().scaledToFit().frame(width: 36, height: 36)
+        }
+        VStack(alignment: .leading, spacing: 3) {
+          Text("Rocket").font(.headline)
+          Text(permission ? GestureSettings.permissionTitle() : tr("Trackpad → More Gestures"))
+            .font(.subheadline).foregroundStyle(.secondary)
+        }
       }
-    }.fixedSize(horizontal: false, vertical: true).frame(width: 350, alignment: .leading)
-      .padding(18).background(.regularMaterial, in: .rect(cornerRadius: 24))
+      instructions.fixedSize(horizontal: false, vertical: true).lineSpacing(2)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 8) { actions }.fixedSize()
+        VStack(alignment: .trailing, spacing: 8) { actions }
+      }.frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    .padding(18).frame(width: 368, alignment: .leading)
+    .fixedSize(horizontal: false, vertical: true)
+    .glassEffect(.regular, in: .rect(cornerRadius: 24))
+    .environment(\.controlActiveState, .active)
+  }
+
+  @ViewBuilder private var actions: some View {
+    Button(tr("Open Settings")) { GestureSettings.open(permission: permission) }
+      .buttonStyle(.glass)
+    Button(tr("Return to Rocket"), action: back)
+      .buttonStyle(.glassProminent)
+  }
+
+  @ViewBuilder private var instructions: some View {
+    switch stage {
+    case .permission:
+      if GestureSettings.modern {
+        Text(tr("Click + to add Rocket.app and review the permission request."))
+      } else {
+        Text(tr("Press and hold the Rocket icon above, drag it into the Accessibility list, then turn on Rocket."))
+      }
+    case .more: Text(tr("Select More Gestures."))
+    case .desktop: Text(tr("First, turn off Show Desktop so you can turn off Apps."))
+    case .apps: Text(tr("Now turn off Apps."))
+    case .off:
+      Label(tr("Show Desktop and Apps are both off."), systemImage: "checkmark.circle.fill")
+        .labelStyle(.titleAndIcon).foregroundStyle(.primary).tint(.green)
+    case .manual:
+      Text(tr("1. Turn off Show Desktop.\n2. Turn off Apps."))
+    }
   }
 }

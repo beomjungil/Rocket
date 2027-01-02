@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import IOKit
 
@@ -76,8 +77,7 @@ enum WelcomeStep: Int, CaseIterable {
     case .dock:
       tr("Press and hold the Rocket icon above, then drag it between apps in the Dock and release.")
     case .trackpad:
-      tr("In More Gestures, turn off Show Desktop first, then Apps.\nAllow Accessibility to let Rocket locate and highlight each switch.",
-         "추가 제스처에서 ‘데스크탑 보기’를 먼저 끈 다음 ‘앱’을 끄세요.\n손쉬운 사용을 허용하면 Rocket이 각 스위치를 찾아 표시합니다.")
+      tr("Trackpad → More Gestures") + "\n" + tr("1. Turn off Show Desktop.\n2. Turn off Apps.")
     case .practice:
       trackpad ? tr("Pinch now to open your own apps.\nYou can also press ⌃ ⌥ Space.",
                     "지금 엄지와 세 손가락을 모아 앱을 열어보세요.\n⌃ ⌥ Space로도 열 수 있습니다.")
@@ -89,6 +89,7 @@ enum WelcomeStep: Int, CaseIterable {
 @MainActor final class TourPractice: ObservableObject {
   @Published var progress = 0.0
   @Published var ready = false
+  let gesturesConfigured = PassthroughSubject<Void, Never>()
   private var device: UInt?
 
   func receive(_ event: Pinch.Event, device id: UInt) -> Bool {
@@ -125,7 +126,14 @@ enum WelcomeStep: Int, CaseIterable {
     guard window?.isKeyWindow == true else { return }
     if practice.receive(event, device: device) { complete() }
   }
+  func returnFromSettings() -> Bool {
+    guard guide != nil, let screen = window?.screen ?? NSScreen.main else { return false }
+    resume(screen)
+    return true
+  }
+
   func shortcut() -> Bool {
+    if returnFromSettings() { return true }
     guard practice.ready, window?.isKeyWindow == true else { return false }
     complete()
     return true
@@ -186,8 +194,10 @@ enum WelcomeStep: Int, CaseIterable {
   }
 
   private func resume(_ screen: NSScreen) {
+    let configured = guide?.completed == true
     guide?.stop()
     guide = nil
+    if configured { practice.gesturesConfigured.send() }
     window?.setFrame(screen.frame, display: true)
     updatePresentation()
     if NSApp.isHidden { NSApp.unhide(nil) }
@@ -310,7 +320,7 @@ struct WelcomeView: View {
           }
           Button {
             if last { done() }
-            else if step == .trackpad { failed = !settings(true) }
+            else if step == .trackpad { failed = !settings(trusted) }
             else { advance() }
           } label: {
             Text(primaryLabel).frame(minWidth: 98)
@@ -321,7 +331,7 @@ struct WelcomeView: View {
           if step == .trackpad {
             HStack(spacing: 18) {
               if !trusted {
-                Button(tr("Set Up Manually", "직접 설정하기")) { failed = !settings(false) }
+                Button(GestureSettings.permissionTitle()) { failed = !settings(true) }
               }
               Button(tr("Continue", "계속")) { advance() }
             }.buttonStyle(.link)
@@ -348,6 +358,9 @@ struct WelcomeView: View {
       }
       Spacer(minLength: 16)
     }
+    .onReceive(practice.gesturesConfigured) {
+      if step == .trackpad { advance() }
+    }
     .onChange(of: step) {
       dockVisibility(step == .dock)
       failed = false
@@ -371,8 +384,7 @@ struct WelcomeView: View {
   private var primaryLabel: String {
     if last { return tr("Open Rocket", "Rocket 열기") }
     if step == .trackpad {
-      return trusted ? tr("Open Trackpad Settings", "트랙패드 설정 열기")
-        : tr("Allow Accessibility…", "손쉬운 사용 허용…")
+      return tr("Open Trackpad Settings", "트랙패드 설정 열기")
     }
     return tr("Continue", "계속")
   }

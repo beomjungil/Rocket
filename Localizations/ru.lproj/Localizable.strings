@@ -114,3 +114,6 @@
 "No matching apps" = "Нет приложений для группировки";
 "Back Up Layout…" = "Сохранить раскладку…";
 "Restore…" = "Восстановить…";
+"Open Settings" = "Открыть настройки";
+"System & App Protection Override" = "Переопределение защиты системы и приложений";
+"Click + to add Rocket.app and review the permission request." = "Нажмите +, добавьте Rocket.app и проверьте запрашиваемые разрешения.";

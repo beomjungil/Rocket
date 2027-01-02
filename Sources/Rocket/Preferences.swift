@@ -90,6 +90,12 @@ struct Preferences: View {
       Toggle(tr("Pinch with thumb and three fingers", "엄지와 세 손가락 모으기"), isOn: $b.pinchEnabled)
         .toggleStyle(.switch)
         .onChange(of: b.pinchEnabled) { b.setPinch() }
+      Button {
+        b.close()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.33) { GestureSettings.open() }
+      } label: {
+        Label(tr("Open Trackpad Settings"), systemImage: "gearshape")
+      }.buttonStyle(.glass)
       if b.deviceCount == 0 {
         Text(tr("Trackpad unavailable", "트랙패드를 찾을 수 없습니다")).foregroundStyle(.secondary)
       }
@@ -131,7 +137,7 @@ private struct LayoutSettings: View {
           ForEach(b.layout.hidden.compactMap { b.library.catalog[$0] }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { tile in
             HStack {
-              Image(nsImage: b.library.icon(tile.id)).resizable().frame(width: 26, height: 26)
+              Icon(tile: tile, side: 26, lib: b.library)
               Text(tile.name).lineLimit(1).help(tile.id)
               Spacer()
               Button { b.update { $0.reveal(tile) } } label: {

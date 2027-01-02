@@ -83,3 +83,38 @@ import Testing
   _ = practice.receive(.began(inward: true), device: 1)
   #expect(practice.receive(.ended(commit: true), device: 1))
 }
+
+@Test func gestureSettingsAcrossVersions() {
+  #expect(GestureSettings.permissionTitle(modern: true) == tr("System & App Protection Override"))
+  #expect(GestureSettings.permissionTitle(modern: false) == tr("Allow Accessibility…"))
+  #expect(GestureSettings.bothOff([:]) == nil)
+  for key in ["showSpotlightGestureEnabled", "showLaunchpadGestureEnabled"] {
+    #expect(GestureSettings.bothOff([key: false]) == nil)
+    #expect(GestureSettings.bothOff([key: false, "showDesktopGestureEnabled": false]) == true)
+    #expect(GestureSettings.bothOff([key: true, "showDesktopGestureEnabled": false]) == false)
+    #expect(GestureSettings.bothOff([key: false, "showDesktopGestureEnabled": true]) == false)
+  }
+}
+
+@Test func guideRequiresConfirmedGestureState() {
+  #expect(GestureSettings.complete(.off, fallback: nil))
+  #expect(GestureSettings.complete(.manual, fallback: true))
+  #expect(!GestureSettings.complete(.manual, fallback: nil))
+  #expect(!GestureSettings.complete(.apps, fallback: true))
+  #expect(!GestureSettings.complete(.desktop, fallback: true))
+  #expect(!GestureSettings.complete(.permission, fallback: true))
+}
+
+@MainActor @Test func finishEditingClearsTransientState() {
+  let b = Board()
+  b.page = 2
+  b.organize(true)
+  let tile = Tile("test", "Test")
+  b.toggleSelection(tile)
+  b.drag = tile
+  b.target = "other"
+  b.organize(false)
+  #expect(!b.organizing && b.marked.isEmpty)
+  #expect(b.drag == nil && b.target == nil)
+  #expect(b.page == 2)
+}

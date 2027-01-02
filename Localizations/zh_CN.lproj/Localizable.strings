@@ -114,3 +114,6 @@
 "No matching apps" = "没有可分组的应用";
 "Back Up Layout…" = "备份布局…";
 "Restore…" = "恢复…";
+"Open Settings" = "打开设置";
+"System & App Protection Override" = "覆盖系统与应用保护";
+"Click + to add Rocket.app and review the permission request." = "点按“+”添加 Rocket.app，然后查看权限请求。";

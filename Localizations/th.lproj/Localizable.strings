@@ -114,3 +114,6 @@
 "No matching apps" = "ไม่มีแอปให้จัดกลุ่ม";
 "Back Up Layout…" = "สำรองข้อมูลเค้าโครง…";
 "Restore…" = "กู้คืน…";
+"Open Settings" = "เปิดการตั้งค่า";
+"System & App Protection Override" = "แทนที่การปกป้องระบบและแอป";
+"Click + to add Rocket.app and review the permission request." = "คลิก + เพื่อเพิ่ม Rocket.app แล้วตรวจสอบคำขอสิทธิ์";

@@ -7,9 +7,15 @@ struct AppDragIcon: NSViewRepresentable {
   func makeNSView(context: Context) -> DragSource {
     let view = DragSource()
     view.imageScaling = .scaleProportionallyUpOrDown
+    view.imageAlignment = .alignCenter
+    view.clipsToBounds = true
     view.setAccessibilityLabel("Rocket.app")
     view.setAccessibilityElement(true)
     return view
+  }
+
+  func sizeThatFits(_ proposal: ProposedViewSize, nsView: DragSource, context: Context) -> CGSize? {
+    proposal.replacingUnspecifiedDimensions(by: CGSize(width: 44, height: 44))
   }
 
   func updateNSView(_ view: DragSource, context: Context) {
