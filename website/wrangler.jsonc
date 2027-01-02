@@ -1,18 +1,19 @@
 {
   "name": "rocket-launcher-site",
+  "main": "worker.js",
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "./public"
+    "directory": "./public",
   },
   "workers_dev": true,
   "routes": [
     {
       "pattern": "tryrocket.app",
-      "custom_domain": true
+      "custom_domain": true,
     },
     {
       "pattern": "www.tryrocket.app",
-      "custom_domain": true
-    }
-  ]
+      "custom_domain": true,
+    },
+  ],
 }
