@@ -166,7 +166,12 @@ struct Layout: Codable, Equatable {
     icons[id] = icon
     return icon
   }
-  func scan(storage: UserDefaults = .standard) -> Layout {
+  // Only Foundation filesystem work goes on the launch worker. Resolve
+  // Launch Services, user preferences and the current layout on the main actor.
+  nonisolated static let applicationPaths = [
+    "/System/Applications", "/Applications", NSHomeDirectory() + "/Applications",
+  ]
+  nonisolated static func discover(paths: [String] = applicationPaths) -> [Tile] {
     let fm = FileManager.default
     var apps = [Tile]()
     func visit(_ url: URL, depth: Int) {
@@ -191,9 +196,14 @@ struct Layout: Codable, Equatable {
         }
       }
     }
-    for path in ["/System/Applications", "/Applications", NSHomeDirectory() + "/Applications"] {
+    for path in paths {
       visit(URL(fileURLWithPath: path), depth: 2)
     }
+    return apps
+  }
+
+  func scan(storage: UserDefaults = .standard, discovered: [Tile]? = nil) -> Layout {
+    var apps = discovered ?? Self.discover()
     if let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari"),
       !apps.contains(where: { $0.id.hasSuffix("/Safari.app") })
     {
@@ -201,6 +211,8 @@ struct Layout: Codable, Equatable {
     }
     apps.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     catalog = Dictionary(apps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    unseen.formIntersection(catalog.keys)
+    icons = icons.filter { catalog[$0.key] != nil }
     keys = catalog.mapValues { app in
       let base = URL(fileURLWithPath: app.id).deletingPathExtension().lastPathComponent
       return [app.name.key, base.key, (koreanNames[base] ?? "").key].filter { !$0.isEmpty }

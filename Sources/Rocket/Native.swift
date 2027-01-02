@@ -175,22 +175,27 @@ extension NSView {
     step = nil
   }
   func run(
-    _ seconds: Double, synchronizeWindow: Bool = false, _ update: @escaping (CGFloat) -> Void
+    _ seconds: Double, synchronizeWindow: Bool = false, on target: NSScreen? = nil,
+    primeOpening: Bool = false, _ update: @escaping (CGFloat) -> Void
   ) {
     stop()
-    guard seconds > 0, let screen = NSScreen.main else {
+    guard seconds > 0, let screen = target ?? NSScreen.main else {
       update(1)
       return
     }
     start = CACurrentMediaTime()
     duration = seconds
     frameLimited = synchronizeWindow
-    lastTick = nil
+    // Commit the first frame with the window instead of ordering a transparent
+    // window and waiting for the next display link after activation.
+    let lead = primeOpening ? min(seconds / 2, 1 / Double(max(60, screen.maximumFramesPerSecond))) : 0
+    lastTick = start
+    start -= lead
     step = update
     let display = screen.displayLink(target: self, selector: #selector(tick))
     link = display
     display.add(to: .main, forMode: .common)
-    update(0)
+    update(lead / seconds)
   }
   @objc private func tick() {
     let now = CACurrentMediaTime()
@@ -252,7 +257,10 @@ extension Entrance {
     let movement: EntranceCurve = settling ? .settle : (opening ? .open : .close)
     let fade: EntranceCurve = settling ? .settle : (opening ? .fadeIn : .fadeOut)
     let duration = reduced ? 0.14 : (settling ? 0.19 : (opening ? 0.38 : 0.29))
-    motion.run(duration, synchronizeWindow: true) { [weak self, weak window] t in
+    motion.run(
+      duration, synchronizeWindow: true, on: window.screen,
+      primeOpening: opening && !settling && initialAlpha == 0
+    ) { [weak self, weak window] t in
       if from != target { self?.spread = mix(from, target, movement.progress(t)) }
       window?.alphaValue = mix(initialAlpha, opening ? 1 : 0, fade.progress(t))
       if t == 1 { completion() }

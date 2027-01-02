@@ -166,6 +166,21 @@ import Combine
     if normal { return layout.pages.indices.contains(p) ? layout.pages[p] : [] }
     return Array(items.dropFirst(p * size).prefix(size))
   }
+  func reloadApplications(_ apps: [Tile]) {
+    let selection = selected.flatMap { index -> String? in
+      let cells = tiles(current)
+      return cells.indices.contains(index) ? cells[index].id : nil
+    }
+    let fresh = library.scan(storage: storage, discovered: apps)
+    if fresh != layout {
+      undo.removeAll()
+      redo.removeAll()
+    }
+    apply(fresh)
+    if let selection { selected = tiles(current).firstIndex { $0.id == selection } }
+    if selected == nil && !query.isEmpty && !tiles(current).isEmpty { selected = 0 }
+    needsScan = false
+  }
   func save() {
     storage.set(try? JSONEncoder().encode(layout), forKey: "layout")
     storage.set(Array(library.unseen), forKey: "new")
@@ -324,6 +339,11 @@ import Combine
   }
   var height: CGFloat = 900
   func key(_ e: NSEvent) -> Bool {
+    if let input = NSApp.keyWindow?.firstResponder as? NSTextView, input.hasMarkedText(),
+      (123...126).contains(e.keyCode) || [36, 76, 53].contains(e.keyCode)
+    {
+      return false
+    }
     if e.keyCode == 53 {
       back()
       return true
@@ -335,11 +355,6 @@ import Combine
     }
     if settings { return false }
     if editing { return false }
-    if let input = NSApp.keyWindow?.firstResponder as? NSTextView, input.hasMarkedText(),
-      (123...126).contains(e.keyCode)
-    {
-      return false
-    }
     if e.modifierFlags.contains(.command) {
       if e.keyCode == 6 && query.isEmpty {
         history(e.modifierFlags.contains(.shift))

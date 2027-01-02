@@ -43,7 +43,9 @@ private let H: CGFloat = 586
     if !text.isEmpty && editing { matches = ordered(matches, key: "list") }
     selectedID = matches.first
   }
-  func prepare() {
+  func prepare(preservingContext: Bool = false) {
+    let previousGroup = folder.flatMap { groupKeys.indices.contains($0) ? groupKeys[$0] : nil }
+    let selection = selectedID
     let ids = b.layout.all.filter { $0.rule == nil }.flatMap(\.apps).filter {
       lib.catalog[$0] != nil && !b.layout.hidden.contains($0)
     }
@@ -96,7 +98,6 @@ private let H: CGFloat = 586
     {
       items.append((title, buckets[i]))
     }
-    reset()
     let keys = [
       "suggestions", recent.isEmpty ? "utilities" : "recent", "productivity", "social",
       "creativity", "entertainment",
@@ -104,6 +105,13 @@ private let H: CGFloat = 586
     let active = zip(keys, items).filter { !$0.1.1.isEmpty }
     groupKeys = active.map { $0.0 }
     groups = active.map { key, item in (item.0, ordered(item.1, key: key)) }
+    if preservingContext {
+      folder = previousGroup.flatMap { groupKeys.firstIndex(of: $0) }
+      updateMatches()
+      if let selection, matches.contains(selection) { selectedID = selection }
+    } else {
+      reset()
+    }
   }
   func reset() {
     editing = false
