@@ -6,6 +6,23 @@ export default {
     if (url.pathname !== "/sponsors.json" || request.method !== "GET") {
       return new Response("Not found", { status: 404 });
     }
+    const source = url.searchParams.get("source");
+    if (
+      [
+        "chatgpt",
+        "perplexity",
+        "claude",
+        "gemini",
+        "copilot",
+        "bing",
+        "duckduckgo",
+        "naver",
+        "yahoo",
+        "google",
+      ].includes(source)
+    ) {
+      console.log({ event: "rocket_referral", source });
+    }
     const key = new URL("/sponsors.json", url.origin).href;
     const cached = await caches.default.match(key);
     if (cached) return cached;

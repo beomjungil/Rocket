@@ -1,9 +1,11 @@
 {
   "name": "rocket-launcher-site",
   "main": "worker.js",
+  "build": { "command": "python3 generate-locales.py && python3 check-search.py" },
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } },
   "compatibility_date": "2026-12-01",
   "assets": {
-    "directory": "./public",
+    "directory": "./dist",
   },
   "workers_dev": true,
   "routes": [

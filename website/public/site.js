@@ -71,7 +71,13 @@ reduced.addEventListener("change", () =>
   }),
 );
 
-fetch("/sponsors.json")
+fetch(
+  "/sponsors.json" +
+    (typeof referral === "string" && referral
+      ? "?source=" + encodeURIComponent(referral)
+      : ""),
+  { referrerPolicy: "no-referrer" },
+)
   .then((response) => (response.ok ? response.json() : null))
   .then((status) => {
     if (status?.available === true)

@@ -1,7 +1,7 @@
 # Rocket website
 
-The multilingual static site lives in `public/`. Serve it locally with
-`python3 -m http.server 7529 --bind 127.0.0.1 --directory public` from this directory.
+Run `python3 generate-locales.py` and `python3 check-search.py` from this directory. Preview with
+`python3 -m http.server 7529 --bind 127.0.0.1 --directory dist`.
 The silent demos loop in view, starting with Full Screen. Reduced motion requires manual playback. Compact shows the Rocket panel above a staged Dock to keep personal apps and badges private.
 
 ## Release checklist
@@ -16,8 +16,12 @@ The silent demos loop in view, starting with Full Screen. Reduced motion require
 
 The repository uses `.github/FUNDING.yml`. The landing page asks its own Worker for `/sponsors.json`. When the public GitHub Sponsors URL returns HTTP 200 without redirecting, the navigation and footer show the link. Redirects, errors and timeouts hide it. The result is cached for ten minutes. No visitor details are forwarded to GitHub. The developer must complete GitHub Sponsors enrollment separately.
 
-## Localization
+## Localization and search
 
-Edit the UTF-8 pipe-delimited rows in `copy.txt`. Run `python3 generate-locales.py` from this directory after changing the copy or the app's localization files. Commit the generated `public/locales.js` with the source. The builder checks that every app locale has a translation and reuses Rocket's mode names and settings labels.
+Edit the template in `public/index.html` and the translations in `copy.txt` and `search.txt`. Wrangler builds `dist/` before each deployment. Keep both public verification tags in the template. Update video dates and durations in the generator when replacing footage.
 
-The browser follows the visitor's ordered language preferences, falling back to English. The globe menu stores an explicit override locally. Selecting Automatic clears it. Both demo recordings use English.
+The root follows saved preferences or browser language. Direct locale URLs keep the requested language. The globe menu stores an override locally. Automatic clears it. Both demo recordings use English.
+
+Run `python3 check-search.py --live` after deployment to compare every localized page with the build. Google Search Console and Bing Webmaster Tools use https://tryrocket.app/sitemap.xml.
+
+Workers Logs records an event named `rocket_referral` with a known search or AI provider name on the existing sponsorship request. The client skips attribution for Global Privacy Control or Do Not Track. Referrals depend on referrer availability and are estimates. They do not measure citations without clicks. Use the search consoles for crawl and impression reports.

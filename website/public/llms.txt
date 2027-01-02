@@ -1,0 +1,14 @@
+# Rocket
+
+> Rocket is a free Mac app launcher and Launchpad alternative for Apple silicon Macs running macOS Tahoe 26 or later.
+
+Browse apps in Full Screen or search in Compact above the Dock. Press Control-Option-Space or use a four-finger pinch. Drag apps into folders and review related files before uninstalling.
+
+## Official resources
+
+- [Overview and download](https://tryrocket.app/en/)
+- [Video demos](https://tryrocket.app/en/#demo)
+- [Installation and compatibility](https://tryrocket.app/en/#guide)
+- [Latest release](https://github.com/beomjungil/Rocket/releases/latest)
+- [Source and issue reporting](https://github.com/beomjungil/Rocket)
+- [Localized pages](https://tryrocket.app/sitemap.xml)

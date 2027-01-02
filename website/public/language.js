@@ -1,6 +1,5 @@
 const picker = document.querySelector("#lang");
-const { regions, copy } = catalog;
-const codes = Object.keys(regions);
+const regions = Object.fromEntries(codes.map((code) => [code, true]));
 function resolveLocale(preferences) {
   for (const preference of preferences) {
     let tag;
@@ -33,61 +32,86 @@ const options = codes.map((code) => {
   option.dir = "auto";
   return option;
 });
-picker.add(new Option("Automatic", "auto"));
+picker.add(new Option(picker.dataset.auto, "auto"));
 for (const option of options.sort((a, b) => a.text.localeCompare(b.text)))
   picker.add(option);
-function renderLanguage() {
-  const code =
-    picker.value === "auto"
-      ? resolveLocale(
-          navigator.languages?.length
-            ? navigator.languages
-            : [navigator.language],
-        )
-      : picker.value;
-  const region = regions[code],
-    rtl = ["he", "ar"].includes(code);
-  const t = { ...copy[region.base], ...region };
-  const path = (...parts) => parts.join(rtl ? " ← " : " → ");
-  t.viewPath = path("⁦⌘,⁩", t.settings, t.general, t.view);
-  t.updatePath = path(t.settings, "Rocket", t.updates);
-  t.requirements =
-    code === "ko"
-      ? "macOS 26 이상 · Apple Silicon"
-      : "macOS 26+ · Apple silicon";
-  t.report += " ↗";
-  document.documentElement.lang = code;
-  document.documentElement.dir = rtl ? "rtl" : "ltr";
-  document.title = "Rocket — " + t.headline;
-  const description = [t.free, t.grid, t.panel, t.requirements].join(" ");
-  document.querySelector('[name="description"]').content = description;
-  document.querySelector('[property="og:title"]').content = document.title;
-  document.querySelector('[property="og:description"]').content = description;
-  for (const el of document.querySelectorAll("[data-i18n]"))
-    el.textContent = t[el.dataset.i18n];
-  for (const video of document.querySelectorAll("video"))
-    video.setAttribute("aria-label", t[video.getAttribute("aria-describedby")]);
-  document.querySelector(".down").setAttribute("aria-label", t.demo);
-  picker.options[0].text =
-    t.auto + " · " + picker.querySelector('[value="' + code + '"]').text;
-  picker.setAttribute("aria-label", t.language);
-  picker.parentElement.title = picker.options[picker.selectedIndex].text;
-  document.querySelector("#code").textContent = code
-    .split("-")[0]
-    .toUpperCase();
+
+const current = document.documentElement.lang;
+const root = location.pathname === "/";
+function preferred() {
+  return resolveLocale(
+    navigator.languages?.length ? navigator.languages : [navigator.language],
+  );
 }
+function navigate(code, replace = false) {
+  if (code === current && (!root || !replace)) return;
+  const dest = "/" + code + "/" + location.search + location.hash;
+  if (replace) location.replace(dest);
+  else location.assign(dest);
+}
+
+// Only send a known provider name. Never send the referring URL or a search query.
+function referralSource() {
+  if (
+    !document.referrer ||
+    navigator.globalPrivacyControl ||
+    navigator.doNotTrack === "1"
+  )
+    return "";
+  const host = new URL(document.referrer).hostname;
+  const providers = {
+    "chatgpt.com": "chatgpt",
+    "chat.openai.com": "chatgpt",
+    "perplexity.ai": "perplexity",
+    "claude.ai": "claude",
+    "gemini.google.com": "gemini",
+    "copilot.microsoft.com": "copilot",
+    "bing.com": "bing",
+    "duckduckgo.com": "duckduckgo",
+    "naver.com": "naver",
+    "search.yahoo.com": "yahoo",
+  };
+  if (/^(www\.)?google\.(com|[a-z]{2}|(?:com|co)\.[a-z]{2})$/.test(host))
+    return "google";
+  for (const [domain, name] of Object.entries(providers))
+    if (host === domain || host.endsWith("." + domain)) return name;
+  return "";
+}
+
+let saved;
 try {
-  const saved = localStorage.getItem("rocket-lang");
-  if (Object.hasOwn(regions, saved)) picker.value = saved;
+  saved = localStorage.getItem("rocket-lang");
 } catch {}
-picker.onchange = () => {
+const explicit = codes.includes(saved);
+let referral = referralSource();
+if (root) {
+  const target = explicit ? saved : preferred();
+  if (target !== "en" || explicit) {
+    try {
+      if (referral) sessionStorage.setItem("rocket-source", referral);
+    } catch {}
+    referral = "";
+    navigate(target, true);
+  }
+} else {
   try {
-    if (picker.value === "auto") localStorage.removeItem("rocket-lang");
+    referral ||= sessionStorage.getItem("rocket-source") || "";
+    sessionStorage.removeItem("rocket-source");
+  } catch {}
+}
+picker.value = !explicit && current === preferred() ? "auto" : current;
+picker.options[0].text +=
+  " · " + picker.querySelector('[value="' + preferred() + '"]').text;
+picker.parentElement.title = picker.options[picker.selectedIndex].text;
+picker.onchange = () => {
+  const automatic = picker.value === "auto";
+  try {
+    if (automatic) localStorage.removeItem("rocket-lang");
     else localStorage.setItem("rocket-lang", picker.value);
   } catch {}
-  renderLanguage();
+  picker.parentElement.title = picker.options[picker.selectedIndex].text;
+  navigate(automatic ? preferred() : picker.value);
 };
 window.addEventListener("languagechange", () => {
-  if (picker.value === "auto") renderLanguage();
+  if (picker.value === "auto") navigate(preferred(), true);
 });
-renderLanguage();
