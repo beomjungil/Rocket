@@ -19,7 +19,7 @@ import SwiftUI
       ? max(1, layout.pages.count) : max(1, (results.count + layout.capacity - 1) / layout.capacity)
   }
   var folderMotion: Animation {
-    reduce ? .linear(duration: 0.14) : .spring(duration: 0.39, bounce: 0.025)
+    reduce ? .linear(duration: 0) : .timingCurve(0.25, 0.60, 0.24, 1, duration: 0.39)
   }
   func expand(_ id: String) {
     guard group == id else { return }
@@ -235,12 +235,10 @@ import SwiftUI
     if let id = group {
       guard expanded else { return }
       selected = nil
-      withAnimation(folderMotion) {
+      withAnimation(folderMotion, completionCriteria: .logicallyComplete) {
         slide.reset()
         expanded = false
-      }
-      // Release the source after the morph, independent of repeating child animations.
-      DispatchQueue.main.asyncAfter(deadline: .now() + (reduce ? 0.15 : 0.40)) {
+      } completion: {
         guard self.group == id, !self.expanded else { return }
         self.group = nil
         self.focus += 1

@@ -316,3 +316,12 @@ let apps = (0..<78).map { Tile("/\($0).app", "App \($0)") }
   let retry = switched.claimRetry(input: 8)
   #expect(!retry)
 }
+
+@Test func folderPagesStayOnePlateWidthApartDuringCollapse() {
+  var incoming = FolderPageOffset(distance: -1, width: 560)
+  var outgoing = FolderPageOffset(distance: 0, width: 560)
+  incoming.animatableData = .init(-0.5, 320)
+  outgoing.animatableData = .init(0.5, 320)
+  #expect(incoming.effectValue(size: .zero).m31 == -160)
+  #expect(outgoing.effectValue(size: .zero).m31 == 160)
+}

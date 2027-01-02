@@ -22,6 +22,10 @@ struct Metrics {
   func center(_ i: Int) -> CGPoint {
     CGPoint(x: (CGFloat(i % cols) + 0.5) * w, y: (CGFloat(i / cols) + 0.5) * h)
   }
+  func folderOrigin(_ index: Int) -> CGSize {
+    let point = center(index)
+    return CGSize(width: point.x - area.width / 2, height: point.y - area.height / 2 - 9)
+  }
   func travel(_ index: Int, spread: CGFloat) -> CGSize {
     let point = center(index)
     return CGSize(
@@ -38,16 +42,20 @@ struct Icon: View {
   let tile: Tile
   let side: CGFloat
   let lib: Library
+  var source: CGSize? = nil
+  var viewport: CGSize? = nil
   var body: some View {
     if tile.folder {
       ZStack {
-        let shape = RoundedRectangle(cornerRadius: side * 0.20, style: .continuous)
-        shape.fill(.white.opacity(0.24)).overlay(shape.stroke(.white.opacity(0.4), lineWidth: 0.8))
-          .shadow(color: .black.opacity(0.22), radius: 3, y: 2)
-          .frame(width: side * 0.82, height: side * 0.82)
-        ForEach(Array(tile.apps.prefix(9).enumerated()), id: \.element) { i, id in
-          appIcon(id, side: side * 0.228)
-            .offset(x: CGFloat(i % 3 - 1) * side * 0.234, y: CGFloat(i / 3 - 1) * side * 0.234)
+        // Keep the very same glass surface mounted while the folder is open.
+        FolderPlate(icon: side, viewport: viewport)
+          .offset(x: viewport == nil ? 0 : -(source?.width ?? 0),
+                  y: viewport == nil ? 0 : -(source?.height ?? 0))
+        if source == nil {
+          ForEach(Array(tile.apps.prefix(9).enumerated()), id: \.element) { i, id in
+            appIcon(id, side: side * 0.228)
+              .offset(x: CGFloat(i % 3 - 1) * side * 0.234, y: CGFloat(i / 3 - 1) * side * 0.234)
+          }
         }
       }.frame(width: side, height: side)
     } else {
@@ -81,6 +89,8 @@ struct Cell: View {
   let tile: Tile
   let m: Metrics
   let active: Bool
+  let source: CGSize?
+  let viewport: CGSize?
   var thumbnail: CGFloat = 0
   var organizing = false
   var marked = false
@@ -88,16 +98,19 @@ struct Cell: View {
   @State private var edgeTask: Task<Void, Never>?
   var body: some View {
     VStack(spacing: 0) {
-      Icon(tile: tile, side: m.icon, lib: b.library)
-        .scaleEffect(b.reduce ? 1 : b.target == tile.id ? 1.12 : hover ? 1.045 : 1)
-        .animation(.easeOut(duration: 0.14), value: hover)
+      Icon(tile: tile, side: m.icon, lib: b.library, source: source,
+           viewport: viewport)
+        .animation(.easeOut(duration: 0.14)) {
+          $0.scaleEffect(b.reduce || source != nil ? 1 : b.target == tile.id ? 1.12 : hover ? 1.045 : 1)
+        }
         .modifier(Wiggle(on: organizing && !b.reduce && b.drag == nil, seed: tile.id.hashValue))
       HStack(spacing: 5) {
         if b.library.unseen.contains(tile.id) { Circle().fill(.cyan).frame(width: 7, height: 7) }
         Text(tile.name).font(.system(size: min(15, max(12, m.icon * 0.132)), weight: .medium))
           .lineLimit(1)
           .shadow(color: .black.opacity(0.9), radius: 2, y: 1)
-      }.frame(maxWidth: m.w - 8).opacity(thumbnail > 0 ? 0 : 1)
+      }.frame(maxWidth: m.w - 8).frame(height: 18).opacity(thumbnail > 0 ? 0 : 1)
+        .blur(radius: viewport == nil ? 0 : 12)
     }
     .frame(width: m.w - 4, height: min(m.h - 2, m.icon + 30))
     .background(
@@ -290,10 +303,30 @@ struct FolderPagePosition {
     return true
   }
 }
-enum FolderHandoff {
-  static func fade(expanded: Bool, reduced: Bool) -> Animation {
-    if reduced { return .easeInOut(duration: 0.14) }
-    return expanded ? .easeOut(duration: 0.10) : .easeInOut(duration: 0.15).delay(0.21)
+// Interpolate the page index and glass width separately. A fixed page stride
+// leaves a gap between pages as the folder contracts around them.
+struct FolderPageOffset: GeometryEffect {
+  var distance: CGFloat
+  var width: CGFloat
+  var animatableData: AnimatablePair<CGFloat, CGFloat> {
+    get { AnimatablePair(distance, width) }
+    set { distance = newValue.first; width = newValue.second }
+  }
+  func effectValue(size: CGSize) -> ProjectionTransform {
+    ProjectionTransform(CGAffineTransform(translationX: distance * width, y: 0))
+  }
+}
+
+struct FolderPlate: View {
+  let icon: CGFloat
+  var viewport: CGSize? = nil
+  var size: CGSize { viewport ?? CGSize(width: icon * 0.82, height: icon * 0.82) }
+  var shape: RoundedRectangle {
+    RoundedRectangle(cornerRadius: viewport == nil ? icon * 0.20 : 48, style: .continuous)
+  }
+  var body: some View {
+    Color.clear.frame(width: size.width, height: size.height)
+      .glassEffect(.regular, in: shape)
   }
 }
 
@@ -309,7 +342,8 @@ struct GridView: View {
     let capacity = m.folder ? 9 : b.layout.capacity
     let home = !m.folder && b.query.isEmpty
     let total = home ? b.layout.pages.count : (apps.count + capacity - 1) / capacity
-    let span = m.folder ? FolderGeometry(side: m.area.width).viewport.width : b.width
+    let span = thumbnail > 0 ? FolderPlate(icon: thumbnail).size.width : FolderGeometry(side: m.area.width).viewport.width
+    let viewport = b.expanded ? FolderGeometry(side: FolderGeometry.side(forHeight: b.height)).viewport : nil
     let turn = FolderPagePosition(current: page, expanded: b.expanded || b.reduce)
     ZStack {
       ZStack {
@@ -319,22 +353,25 @@ struct GridView: View {
               home ? b.layout.pages[p] : Array(apps.dropFirst(p * capacity).prefix(capacity))
             ZStack(alignment: .topLeading) {
               ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
+                let moving = !m.folder && b.group == t.id
                 Cell(
                   b: b, tile: t, m: m, active: active && p == page && b.selected == i,
-                  thumbnail: thumbnail,
+                  source: moving ? m.folderOrigin(i) : nil,
+                  viewport: moving ? viewport : nil, thumbnail: thumbnail,
                   organizing: b.organizing && active && p == page && b.pending == nil, marked: b.marked.contains(t.id)
                 )
-                .animation(FolderHandoff.fade(expanded: b.expanded, reduced: b.reduce)) {
-                  $0.opacity(!m.folder && b.group == t.id && b.expanded ? 0 : 1)
-                }
                 .modifier(
                   CellMotion(
                     entrance: p == page && active ? b.entrance : b.stationary, m: m, index: i,
                     thumbnail: thumbnail))
+                .blur(radius: !m.folder && !moving && b.expanded ? 12 : 0)
+                .zIndex(moving ? 1 : 0)
               }
             }.frame(width: m.area.width, height: m.area.height)
               .opacity(!m.folder || turn.visible(p) ? 1 : 0)
-              .offset(x: CGFloat(m.folder ? turn.distance(p) : p - page) * span)
+              .modifier(FolderPageOffset(
+                distance: CGFloat(m.folder ? turn.distance(p) : p - page),
+                width: m.folder ? span : b.width))
               .allowsHitTesting(p == page || b.drag != nil)
               .transition(.identity)
           }

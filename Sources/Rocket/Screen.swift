@@ -45,18 +45,14 @@ struct FolderView: View {
   @State private var title = ""
   @FocusState private var focused: Bool
   var body: some View {
-    let full = b.expanded || b.reduce
+    let full = b.expanded
     let geometry = FolderGeometry(side: side)
     let w = geometry.viewport.width
     let h = geometry.viewport.height
-    let radius: CGFloat = full ? 48 : icon * 0.2
+    let plate = FolderPlate(icon: icon, viewport: full ? geometry.viewport : nil)
     ZStack {
       ZStack {
-        let plate = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        Color.clear
-          .frame(width: full ? w : icon * 0.82, height: full ? h : icon * 0.82)
-          .glassEffect(.regular, in: plate)
-          .contentShape(plate)
+        Color.clear.frame(width: plate.size.width, height: plate.size.height).contentShape(plate.shape)
           .onTapGesture {}
         GridView(
           b: b, m: Metrics(area: geometry.grid, folder: true),
@@ -65,14 +61,12 @@ struct FolderView: View {
         )
         .frame(width: w, height: h)
         .mask {
-          plate.frame(width: full ? w : icon * 0.82, height: full ? h : icon * 0.82)
+          plate.shape.frame(width: plate.size.width, height: plate.size.height)
         }
         .allowsHitTesting(b.expanded)
       }.frame(width: w, height: h)
         .offset(full ? .zero : source)
-        .animation(FolderHandoff.fade(expanded: b.expanded, reduced: b.reduce)) {
-          $0.opacity(b.expanded ? 1 : 0)
-        }
+
       // The controls occupy their final coordinates throughout the plate morph.
       Group {
         if b.editing {
@@ -231,9 +225,11 @@ struct Screen: View {
               .glassEffect(.regular)
               .modifier(ControlFocus(motion: b.entrance))
               .position(x: s.width / 2, y: s.height * 0.085)
+              .blur(radius: b.expanded ? 12 : 0)
               GridView(b: b, m: m)
               Dots(b: b).modifier(ControlFocus(motion: b.entrance))
                 .position(x: s.width / 2, y: s.height * 0.895)
+                .blur(radius: b.expanded ? 12 : 0)
               if !b.query.isEmpty && b.results.isEmpty {
                 ContentUnavailableView.search(text: b.query).allowsHitTesting(false)
               }
@@ -241,9 +237,6 @@ struct Screen: View {
             }
           }
           .frame(width: s.width, height: s.height).clipped()
-          .animation(.easeInOut(duration: b.reduce ? 0.14 : 0.32)) {
-            $0.blur(radius: b.expanded ? 12 : 0)
-          }
           .allowsHitTesting(b.group == nil)
           .accessibilityHidden(b.group != nil)
           .onChange(of: b.group) { if b.group != nil { search = false } }
@@ -255,7 +248,7 @@ struct Screen: View {
           }
           if let f = b.folder {
             let side = FolderGeometry.side(forHeight: s.height)
-            FolderView(b: b, tile: f, side: side, source: origin(f, m, s), icon: m.icon)
+            FolderView(b: b, tile: f, side: side, source: origin(f, m), icon: m.icon)
               .zIndex(1).transition(.identity)
           }
         } else {
@@ -268,11 +261,10 @@ struct Screen: View {
         .foregroundStyle(.white).preferredColorScheme(.dark)
     }.ignoresSafeArea()
   }
-  func origin(_ f: Tile, _ m: Metrics, _ s: CGSize) -> CGSize {
+  func origin(_ f: Tile, _ m: Metrics) -> CGSize {
     guard b.layout.pages.indices.contains(b.page), let i = b.layout.pages[b.page].firstIndex(of: f)
     else { return .zero }
-    let c = m.center(i)
-    return CGSize(width: c.x - m.area.width / 2, height: c.y - m.area.height / 2 - 9)
+    return m.folderOrigin(i)
   }
 }
 
