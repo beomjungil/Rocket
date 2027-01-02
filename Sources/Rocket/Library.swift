@@ -4,6 +4,7 @@ struct Tile: Identifiable, Codable, Equatable {
   var id: String
   var name: String
   var apps: [String]
+  var rule: SmartRule?
   var folder: Bool { id.hasPrefix("group:") }
   init(_ path: String, _ name: String) {
     id = path
@@ -55,19 +56,33 @@ struct Layout: Codable, Equatable {
     let ordered = all
     columns = x
     rows = y
-    pages = stride(from: 0, to: ordered.count, by: capacity).map {
-      Array(ordered[$0..<min($0 + capacity, ordered.count)])
+    func split(_ tiles: [Tile], capacity: Int) -> [[Tile]] {
+      stride(from: 0, to: tiles.count, by: capacity).map {
+        Array(tiles[$0..<min($0 + capacity, tiles.count)])
+      }
     }
+    pages = split(ordered, capacity: capacity)
+    parked = parked.flatMap { split($0, capacity: capacity) }
   }
-  enum CodingKeys: String, CodingKey { case columns, rows, pages, hidden }
+  enum CodingKeys: String, CodingKey {
+    case columns, rows, pages, hidden, parked, styles, appearance
+  }
   init(pages: [[Tile]] = []) { self.pages = pages }
   init(from decoder: Decoder) throws {
     let c = try decoder.container(keyedBy: CodingKeys.self)
     columns = min(12, max(4, try c.decodeIfPresent(Int.self, forKey: .columns) ?? 7))
     rows = min(8, max(3, try c.decodeIfPresent(Int.self, forKey: .rows) ?? 5))
+    parked = try c.decodeIfPresent([[Tile]].self, forKey: .parked) ?? []
+    styles = try c.decodeIfPresent([String: TileStyle].self, forKey: .styles) ?? [:]
+    appearance = try c.decodeIfPresent(GridAppearance.self, forKey: .appearance) ?? GridAppearance()
+    appearance.clamp()
     hidden = try c.decodeIfPresent(Set<String>.self, forKey: .hidden) ?? []
     pages = try c.decode([[Tile]].self, forKey: .pages)
   }
+  var parked = [[Tile]]()
+  var styles = [String: TileStyle]()
+  var appearance = GridAppearance()
+  var placements: [Tile] { all + parked.flatMap { $0 } }
   var hidden = Set<String>()
   var pages = [[Tile]]()
   var all: [Tile] { pages.flatMap { $0 } }
@@ -96,17 +111,26 @@ struct Layout: Codable, Equatable {
   mutating func clean(_ catalog: [String: Tile]) {
     hidden.formIntersection(catalog.keys)
     var seen = hidden
-    pages = pages.map { page in
-      page.compactMap { t -> Tile? in
-        var tile = t
-        tile.apps = t.apps.filter { catalog[$0] != nil && seen.insert($0).inserted }
-        if tile.apps.count < 2 { return tile.apps.first.flatMap { catalog[$0] } }
-        return tile
-      }
-    }.filter { !$0.isEmpty }
+    func filtered(_ list: [[Tile]]) -> [[Tile]] {
+      list.map { page in
+        page.compactMap { t -> Tile? in
+          if t.folder && t.rule != nil { return t }
+          var tile = t
+          tile.apps = t.apps.filter { catalog[$0] != nil && seen.insert($0).inserted }
+          if tile.apps.count < 2 { return tile.apps.first.flatMap { catalog[$0] } }
+          return tile
+        }
+      }.filter { !$0.isEmpty }
+    }
+    pages = filtered(pages)
+    parked = filtered(parked)
+    let live = Set(placements.map(\.id))
+    styles = styles.filter { catalog[$0.key] != nil || live.contains($0.key) }
   }
   mutating func move(_ source: Tile, to page: Int, index: Int, onto target: Tile? = nil) {
-    guard source.id != target?.id, target == nil || !source.folder else { return }
+    guard target?.rule == nil, source.id != target?.id, target == nil || !source.folder else {
+      return
+    }
     for p in pages.indices { pages[p].removeAll { $0.id == source.id } }
     if let target {
       change(target.id) { t in
@@ -122,12 +146,19 @@ struct Layout: Codable, Equatable {
     pages.removeAll { $0.isEmpty }
   }
 }
-@MainActor final class Library {
+@MainActor final class Library: ObservableObject {
   var catalog = [String: Tile]()
   var keys = [String: [String]]()
+  @Published var styles = [String: TileStyle]()
+  var customIcons = [String: NSImage]()
+  @Published var smartItems = [SmartRule: [String]]()
+  var smartCategories = [String: String]()
+  var recent = [String: Date]()
+  var launches = [String: Int]()
   var icons = [String: NSImage]()
   var unseen = Set(UserDefaults.standard.stringArray(forKey: "new") ?? [])
   func icon(_ id: String) -> NSImage {
+    if let custom = customIcons[id] { return custom }
     if let cached = icons[id] { return cached }
     let icon = NSWorkspace.shared.icon(forFile: id)
     icon.size = NSSize(width: 128, height: 128)
@@ -176,9 +207,26 @@ struct Layout: Codable, Equatable {
     let saved = storage.data(forKey: "layout").flatMap {
       try? JSONDecoder().decode(Layout.self, from: $0)
     }
+    recent = storage.dictionary(forKey: "recentInstalls") as? [String: Date] ?? [:]
+    launches = storage.dictionary(forKey: "launchCounts") as? [String: Int] ?? [:]
+    launches = launches.filter { catalog[$0.key] != nil }
+    let cutoff = Date().addingTimeInterval(-7 * 86400)
+    recent = recent.filter { catalog[$0.key] != nil && $0.value >= cutoff }
+    if storage.object(forKey: "recentInstalls") == nil {
+      for app in apps where !app.id.hasPrefix("/System/") {
+        let url = URL(fileURLWithPath: app.id)
+        if let date = try? url.resourceValues(forKeys: [.addedToDirectoryDateKey])
+          .addedToDirectoryDate,
+          date >= cutoff
+        {
+          recent[app.id] = date
+        }
+      }
+    }
+    smartCategories = smartCategories.filter { catalog[$0.key] != nil }
     var layout = saved ?? Layout()
     layout.reconcile(catalog)
-    var used = layout.hidden.union(layout.all.flatMap(\.apps))
+    var used = layout.hidden.union(layout.placements.flatMap(\.apps))
     func append(_ t: Tile) {
       layout.insert(t, page: max(0, layout.pages.count - 1))
       used.formUnion(t.apps)
@@ -196,20 +244,39 @@ struct Layout: Codable, Equatable {
       }
     }
     for app in apps where !used.contains(app.id) {
-      if saved != nil { unseen.insert(app.id) }
+      if saved != nil {
+        unseen.insert(app.id)
+        let url = URL(fileURLWithPath: app.id)
+        recent[app.id] =
+          (try? url.resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate)
+          ?? Date()
+      }
       append(app)
     }
+    configure(layout)
     return layout
   }
   func search(_ query: String, excluding hidden: Set<String> = []) -> [Tile] {
     let q = query.key
     let alt = query.latinKeys.key
     if q.isEmpty {
-      return catalog.values.filter { !hidden.contains($0.id) && $0.name.contains(query) }.sorted { $0.name < $1.name }
+      return catalog.values.filter { !hidden.contains($0.id) && $0.name.contains(query) }.sorted {
+        $0.name < $1.name
+      }
     }
+    let initials = query.isInitialQuery ? query.initials : ""
     return catalog.values.compactMap { tile -> (Tile, Int)? in
       guard !hidden.contains(tile.id) else { return nil }
-      let s = keys[tile.id]?.map { min($0.score(q), alt == q ? 9 : $0.score(alt)) }.min() ?? 9
+      let style = styles[tile.id]
+      let names =
+        (keys[tile.id] ?? [tile.name.key]) + [style?.name?.key].compactMap { $0 }
+        + (style?.aliases ?? []).map(\.key)
+      let s =
+        names.map { name in
+          min(
+            name.score(q), alt == q ? 9 : name.score(alt),
+            !initials.isEmpty && name.initials.contains(initials) ? 2 : 9)
+        }.min() ?? 9
       return s < 9 ? (tile, s) : nil
     }.sorted {
       $0.1 == $1.1

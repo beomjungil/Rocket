@@ -16,8 +16,8 @@ import Testing
 }
 
 @Test func trackpadStepOnlyWithHardware() {
-  #expect(WelcomeStep.steps(trackpad: false) == [.welcome, .launch, .search, .organize, .folder, .icon, .dock, .practice])
-  #expect(WelcomeStep.steps(trackpad: true) == [.welcome, .launch, .search, .organize, .folder, .icon, .dock, .trackpad, .practice])
+  #expect(WelcomeStep.steps(trackpad: false) == [.welcome, .launch, .search, .mode, .organize, .folder, .icon, .dock, .practice])
+  #expect(WelcomeStep.steps(trackpad: true) == [.welcome, .launch, .search, .mode, .organize, .folder, .icon, .dock, .trackpad, .practice])
 }
 
 @MainActor @Test func highlightCoordinates() {

@@ -52,8 +52,10 @@ struct FolderView: View {
     let plate = FolderPlate(icon: icon, viewport: full ? geometry.viewport : nil)
     ZStack {
       ZStack {
-        Color.clear.frame(width: plate.size.width, height: plate.size.height).contentShape(plate.shape)
-          .onTapGesture {}
+        Color.clear.frame(width: plate.size.width, height: plate.size.height).contentShape(
+          plate.shape
+        )
+        .onTapGesture {}
         GridView(
           b: b, m: Metrics(area: geometry.grid, folder: true),
           folder: tile,
@@ -67,6 +69,11 @@ struct FolderView: View {
       }.frame(width: w, height: h)
         .offset(full ? .zero : source)
 
+      if tile.rule != nil && b.items.isEmpty && b.expanded {
+        Label(tr("No matching apps"), systemImage: tile.rule?.symbol ?? "folder")
+          .font(.headline).foregroundStyle(.secondary).allowsHitTesting(false)
+          .transition(.opacity)
+      }
       // The controls occupy their final coordinates throughout the plate morph.
       Group {
         if b.editing {
@@ -112,55 +119,132 @@ struct FolderView: View {
 struct Overview: View {
   @ObservedObject var b: Board
   let size: CGSize
-  @State var moving: Int?
-  @State var delta = CGSize.zero
+  @State private var moving: Int?
+  @State private var delta = CGSize.zero
+  @State private var deletion: Int?
+  @State private var parked = false
+
+  private var pages: [[Tile]] { parked ? b.layout.parked : b.layout.pages }
+  private var cols: Int {
+    max(1, min(Int(size.width * 0.86 / 245), Int(ceil(sqrt(Double(pages.count))))))
+  }
+  private var width: CGFloat { min(size.width * 0.86 / CGFloat(cols), 410) }
+  private var height: CGFloat { width * 0.62 }
+
   var body: some View {
-    let cols = max(1, Int(ceil(sqrt(Double(b.count)))))
-    let rows = (b.count + cols - 1) / cols
-    let w = min(size.width * 0.86 / CGFloat(cols), size.height * 1.14 / CGFloat(rows))
-    let h = w * 0.68
-    let icon = min(w * 0.86 / CGFloat(b.layout.columns), h * 0.78 / CGFloat(b.layout.rows))
-    ZStack(alignment: .topLeading) {
-      ForEach(0..<b.layout.pages.count, id: \.self) { p in
-        VStack {
-          LazyVGrid(
-            columns: Array(repeating: GridItem(.fixed(icon), spacing: 0), count: b.layout.columns),
-            spacing: 0
-          ) {
-            ForEach(b.layout.pages[p]) { t in Icon(tile: t, side: icon, lib: b.library) }
-          }.frame(width: w * 0.95, height: h * 0.88, alignment: .top).padding(.top, w * 0.018)
-            .background(.white.opacity(p == b.page ? 0.23 : 0.09), in: .rect(cornerRadius: 22))
-            .overlay(
-              RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(p == b.page ? 0.85 : 0.23)))
-          Text("\(p+1)").font(.headline)
+    VStack(spacing: 22) {
+      ZStack {
+        Picker("", selection: $parked) {
+          Text(tr("Edit Pages", "페이지 편집")).tag(false)
+          Text(tr("Hidden Pages", "숨긴 페이지") + " (\(b.layout.parked.count))").tag(true)
+        }.labelsHidden().pickerStyle(.segmented).frame(maxWidth: min(340, size.width * 0.52))
+        HStack {
+          Spacer()
+          Button(tr("Done", "완료")) { b.back() }.buttonStyle(.glassProminent)
         }
-        .contentShape(Rectangle()).onTapGesture {
-          b.page = p
+      }
+      ScrollView {
+        if pages.isEmpty {
+          ContentUnavailableView(tr("Hidden Pages", "숨긴 페이지"), systemImage: "eye.slash")
+            .frame(minHeight: size.height * 0.5)
+        }
+        LazyVGrid(
+          columns: Array(repeating: GridItem(.fixed(width), spacing: 0), count: cols), spacing: 24
+        ) {
+          ForEach(pages.indices, id: \.self) { i in
+            if pages.indices.contains(i) { preview(i, pages[i]) }
+          }
+        }.padding(.vertical, 10)
+      }.scrollBounceBehavior(.basedOnSize)
+    }
+    .frame(width: size.width * 0.9, height: size.height * 0.8)
+    .onChange(of: parked) {
+      moving = nil
+      delta = .zero
+    }
+    .alert(
+      tr("Delete Page?", "페이지를 삭제할까요?"),
+      isPresented: Binding(
+        get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+      ), presenting: deletion
+    ) { i in
+      Button(tr("Cancel"), role: .cancel) {}
+      Button(tr("Delete Page", "페이지 삭제"), role: .destructive) {
+        change { $0.deletePage(i, parked: parked) }
+      }
+    } message: { _ in
+      Text(
+        tr(
+          "Apps will move to Hidden Apps. Folders on this page will be removed.",
+          "앱은 숨긴 앱으로 이동하고 이 페이지의 폴더는 해제됩니다."))
+    }
+  }
+  private func change(_ edit: (inout Layout) -> Void) {
+    let anchor = b.tiles(b.page).first?.id
+    b.update(edit)
+    if let anchor, let p = b.layout.pages.firstIndex(where: { $0.contains { $0.id == anchor } }) {
+      b.page = p
+    }
+    b.home = b.page
+    if b.layout.parked.isEmpty { parked = false }
+  }
+  private func preview(_ i: Int, _ tiles: [Tile]) -> some View {
+    let icon = min(width * 0.84 / CGFloat(b.layout.columns), height * 0.82 / CGFloat(b.layout.rows))
+    return VStack(spacing: 10) {
+      LazyVGrid(
+        columns: Array(repeating: GridItem(.fixed(icon), spacing: 0), count: b.layout.columns),
+        spacing: 0
+      ) {
+        ForEach(tiles) { t in Icon(tile: t, side: icon, lib: b.library) }
+      }
+      .frame(width: width * 0.93, height: height, alignment: .center)
+      .glassEffect(.regular, in: .rect(cornerRadius: 22))
+      .overlay {
+        if !parked && b.page == i {
+          RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.85), lineWidth: 2)
+        }
+      }.contentShape(Rectangle())
+      .onTapGesture {
+        if parked {
+          change { $0.unpark(i) }
+        } else {
+          b.page = i
+          b.home = i
           b.back()
         }
-        .gesture(
-          DragGesture().onChanged {
-            moving = p
-            delta = $0.translation
-          }.onEnded { v in
-            let x = p % cols + Int((v.translation.width / w).rounded())
-            let y = p / cols + Int((v.translation.height / h).rounded())
-            let to = y * cols + x
-            moving = nil
-            delta = .zero
-            if x >= 0 && x < cols && b.layout.pages.indices.contains(to) {
-              b.update { layout in
-                let old = layout.pages.remove(at: p)
-                layout.pages.insert(old, at: to)
-              }
-              b.page = to
-            }
-          }
-        )
-        .position(x: (CGFloat(p % cols) + 0.5) * w, y: (CGFloat(p / cols) + 0.5) * h)
-        .offset(moving == p ? delta : .zero).zIndex(moving == p ? 1 : 0)
       }
-    }.frame(width: CGFloat(cols) * w, height: CGFloat(rows) * h)
+      .simultaneousGesture(
+        DragGesture(minimumDistance: 8).onChanged { v in
+          guard !parked else { return }
+          moving = i
+          delta = v.translation
+        }.onEnded { v in
+          moving = nil
+          delta = .zero
+          let x = i % cols + Int((v.translation.width / width).rounded())
+          let y = i / cols + Int((v.translation.height / (height + 62)).rounded())
+          let to = y * cols + x
+          guard !parked, x >= 0, x < cols, pages.indices.contains(to), pages.indices.contains(i)
+          else { return }
+          change { layout in
+            let old = layout.pages.remove(at: i)
+            layout.pages.insert(old, at: to)
+          }
+        })
+      HStack(spacing: 16) {
+        Button {
+          change { if parked { $0.unpark(i) } else { $0.park(i) } }
+        } label: {
+          Image(systemName: parked ? "eye" : "eye.slash")
+        }.help(parked ? tr("Restore") : tr("Hide")).disabled(!parked && pages.count < 2)
+        Text(String(i + 1)).font(.headline.monospacedDigit())
+        Button(role: .destructive) {
+          deletion = i
+        } label: {
+          Image(systemName: "trash")
+        }.help(tr("Delete Page", "페이지 삭제")).disabled(!parked && pages.count < 2)
+      }.buttonStyle(.glass)
+    }.offset(moving == i ? delta : .zero).zIndex(moving == i ? 1 : 0)
   }
 }
 struct Screen: View {
@@ -170,9 +254,13 @@ struct Screen: View {
   var body: some View {
     GeometryReader { geo in
       let s = geo.size
+      let look = b.layout.appearance
       let m = Metrics(
-        area: CGSize(width: min(s.width * 0.86, s.height * 1.36), height: s.height * 0.70),
-        folder: false, columns: b.layout.columns, lines: b.layout.rows)
+        area: CGSize(
+          width: min(s.width * 0.86, s.height * 1.36) * look.spacing,
+          height: s.height * 0.70 * look.spacing),
+        folder: false, columns: b.layout.columns, lines: b.layout.rows, scale: look.scale,
+        spacing: look.spacing)
       ZStack {
         Color.black.opacity(b.overview ? 0.46 : (opaque ? 0.38 : 0.19))
           .contentShape(Rectangle())
@@ -189,7 +277,9 @@ struct Screen: View {
                   )
                   // Re-enabling the native field during layout animation can leave
                   // a blank system suggestion panel under the search bar.
-                  .allowsHitTesting(b.group == nil && !b.organizing && b.pending == nil && !b.settings)
+                  .allowsHitTesting(
+                    b.group == nil && !b.organizing && b.pending == nil && !b.settings
+                  )
                   .autocorrectionDisabled()
                   .focused($search).textFieldStyle(.plain).font(.system(size: 16))
                   .onAppear { search = true }
@@ -214,7 +304,9 @@ struct Screen: View {
                       let ids = b.marked
                       b.update { $0.hide(ids, catalog: b.library.catalog) }
                     }
-                    Button { b.marked.removeAll() } label: {
+                    Button {
+                      b.marked.removeAll()
+                    } label: {
                       Image(systemName: "xmark.circle.fill")
                     }.accessibilityLabel(tr("Cancel"))
                   }.buttonStyle(.plain)
@@ -275,7 +367,7 @@ private struct ModalFocus: ViewModifier {
 private struct ModalLayer: View {
   @ObservedObject var b: Board
   var body: some View {
-    let shown = b.settings || b.pending != nil
+    let shown = b.settings || b.pending != nil || b.customizing != nil
     let transition: AnyTransition =
       b.reduce
       ? .opacity
@@ -288,6 +380,8 @@ private struct ModalLayer: View {
       }
       if let tile = b.pending {
         Review(b: b, tile: tile).id(tile.id).transition(transition).zIndex(2)
+      } else if let tile = b.customizing {
+        StyleEditor(b: b, tile: tile).id(tile.id).transition(transition).zIndex(2)
       } else if b.settings {
         Preferences(b: b).transition(transition).zIndex(2)
       }

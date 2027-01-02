@@ -2,7 +2,15 @@ import SwiftUI
 
 @MainActor final class Board: ObservableObject {
   let library = Library()
-  @Published var layout = Layout()
+  @Published var layout = Layout() {
+    didSet {
+      if oldValue.pages != layout.pages || oldValue.styles != layout.styles {
+        library.configure(layout)
+      }
+    }
+  }
+  let cloud: CloudLayout
+  @Published var customizing: Tile?
   @Published var page = 0
   @Published var sub = 0
   @Published var expanded = false
@@ -45,6 +53,7 @@ import SwiftUI
   private let storage: UserDefaults
   init(storage: UserDefaults = .standard) {
     self.storage = storage
+    cloud = CloudLayout(storage: storage)
     let saved = storage.object(forKey: "iconChoice") as? Int
     iconChoice = saved.flatMap(RocketIcon.init(rawValue:)) ?? .silverRocket
     // Raw value 0 belonged to the retired grid icon.
@@ -71,7 +80,7 @@ import SwiftUI
   func review(_ t: Tile) {
     guard Cleaner.allowed(t), !cleaning, pending == nil else { return }
     let location =
-      query.isEmpty
+      query.isEmpty && group == nil
       ? layout.pages.firstIndex { page in page.contains { $0.apps.contains(t.id) } } : nil
     let currentPage = location ?? page
     reviewOrigin = (currentPage, sub, group)
@@ -98,6 +107,8 @@ import SwiftUI
     library.keys.removeValue(forKey: t.id)
     library.icons.removeValue(forKey: t.id)
     library.unseen.remove(t.id)
+    library.launches[t.id] = nil
+    library.recent[t.id] = nil
     undo = []
     redo = []
     var next = layout
@@ -123,7 +134,7 @@ import SwiftUI
     }
   }
   func configure() {
-    if group == nil && pending == nil {
+    if group == nil && pending == nil && customizing == nil {
       settings.toggle()
       if !settings { focus += 1 }
     }
@@ -146,7 +157,7 @@ import SwiftUI
   var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var motion: Animation { reduce ? .linear(duration: 0.12) : .spring(duration: 0.32, bounce: 0.08) }
   var folder: Tile? { layout.all.first { $0.id == group } }
-  var items: [Tile] { folder?.apps.compactMap { library.catalog[$0] } ?? results }
+  var items: [Tile] { folder.map { library.members($0).compactMap { library.catalog[$0] } } ?? results }
   var size: Int { group == nil ? layout.capacity : 9 }
   var current: Int { group == nil ? page : sub }
   var normal: Bool { group == nil && query.isEmpty }
@@ -158,10 +169,15 @@ import SwiftUI
   func save() {
     storage.set(try? JSONEncoder().encode(layout), forKey: "layout")
     storage.set(Array(library.unseen), forKey: "new")
+    storage.set(library.recent, forKey: "recentInstalls")
+    storage.set(library.launches, forKey: "launchCounts")
+    cloud.changed(self)
   }
   func update(_ body: (inout Layout) -> Void) {
     var next = layout
     body(&next)
+    let live = Set(next.placements.map(\.id))
+    next.styles = next.styles.filter { !$0.key.hasPrefix("group:") || live.contains($0.key) }
     guard next != layout else { return }
     undo.append(layout)
     if undo.count > 50 { undo.removeFirst() }
@@ -207,6 +223,8 @@ import SwiftUI
             NSApp.presentError(error)
           } else {
             self.library.unseen.remove(tile.id)
+            self.library.launches[tile.id, default: 0] += 1
+            self.library.configure(self.layout)
             self.save()
           }
         }
@@ -216,6 +234,7 @@ import SwiftUI
   }
   func back() {
     if cleaning { return }
+    if customizing != nil { customizing = nil; return }
     if pending != nil {
       finishReview()
       return
@@ -269,7 +288,7 @@ import SwiftUI
   }
   func wheel(_ event: NSEvent) {
     guard group == nil || expanded else { return }
-    guard !overview, !settings, pending == nil, drag == nil, event.momentumPhase.isEmpty else {
+    guard !overview, !settings, customizing == nil, pending == nil, drag == nil, event.momentumPhase.isEmpty else {
       return
     }
     let x = event.scrollingDeltaX
@@ -301,7 +320,7 @@ import SwiftUI
       back()
       return true
     }
-    if pending != nil { return false }
+    if pending != nil || customizing != nil { return false }
     if e.modifierFlags.contains(.command), e.keyCode == 43 {
       configure()
       return true

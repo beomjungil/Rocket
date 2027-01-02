@@ -233,9 +233,9 @@ struct KeyCaps: View {
   let pressed: Bool
   var body: some View {
     HStack(spacing: 8) {
-      ForEach(["⌃", "⌥", tr("Space bar")], id: \.self) { label in
+      ForEach(Integrations.shared.shortcut.keycaps, id: \.self) { label in
         Text(label).font(.system(size: 25, weight: .medium)).lineLimit(1).minimumScaleFactor(0.52)
-          .frame(width: label == tr("Space bar") ? 156 : 56, height: 54)
+          .frame(width: label == tr("Space bar") ? 124 : 52, height: 54)
           .background(.regularMaterial, in: .rect(cornerRadius: 12))
           .overlay(RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.25)))
       }

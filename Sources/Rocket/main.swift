@@ -1,4 +1,4 @@
-import Carbon
+import Combine
 import SwiftUI
 
 final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
@@ -7,6 +7,11 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   static let overlayLevel = NSWindow.Level(
     rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 100)
   let b = Board()
+  private weak var fullContent: NSView?
+  lazy var compactModel = CompactModel(b)
+  var compact = false
+  var dockPoint: CGPoint?
+  private(set) var openingCorner: HotCorner = .off
   private let welcome = WelcomeController()
   private var needsWelcome = false
 
@@ -35,21 +40,21 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   let panel = Panel(
     contentRect: .zero, styleMask: [.borderless, .fullSizeContentView], backing: .buffered,
     defer: false)
-  var keyRef: EventHotKeyRef?
+  private var observers = Set<AnyCancellable>()
   var generation = 0
   var dockSession = false
+  var finderCopy = false
   var dockEdge = DockEdge.bottom
   private var openingFocus: OpeningFocus?
   var lastScan = Date.distantPast
   private var tracking: (device: UInt, inward: Bool)?
   let backdrop = NSVisualEffectView()
-  private var shortcutRegistered = false
   func updateMenu() {
     let bar = NSMenu()
     let app = NSMenu()
     bar.addItem(withTitle: "Rocket", action: nil, keyEquivalent: "").submenu = app
     app.addItem(
-      withTitle: shortcutRegistered ? "Rocket   ⌃⌥" + tr("Space bar") : "Rocket", action: #selector(toggle),
+      withTitle: Integrations.shared.registered ? "Rocket   " + Integrations.shared.shortcutTitle : "Rocket", action: #selector(toggle),
       keyEquivalent: ""
     ).target = self
     app.addItem(
@@ -64,6 +69,24 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       edit.addItem(withTitle: tr(title), action: Selector(action), keyEquivalent: key)
     }
     NSApp.mainMenu = bar
+  }
+  private func installFullScreen() {
+    panel.appearance = NSAppearance(named: .darkAqua)
+    let container = NSView(frame: panel.contentLayoutRect.isEmpty ? (NSScreen.main?.frame ?? .zero) : panel.contentLayoutRect)
+    fullContent = container
+    container.wantsLayer = true
+    backdrop.material = .fullScreenUI
+    backdrop.blendingMode = .behindWindow
+    backdrop.state = .active
+    backdrop.frame = container.bounds
+    backdrop.autoresizingMask = [.width, .height]
+    container.addSubview(backdrop)
+    let host = NSHostingView(rootView: LocalizedRoot(content: Screen(b: b)))
+    host.sizingOptions = []
+    host.frame = container.bounds
+    host.autoresizingMask = [.width, .height]
+    container.addSubview(host)
+    panel.contentView = container
   }
   func applicationDidFinishLaunching(_ notification: Notification) {
     let defaults = UserDefaults.standard
@@ -82,36 +105,29 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     panel.hasShadow = false
     panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
     panel.isReleasedWhenClosed = false
-    panel.appearance = NSAppearance(named: .darkAqua)
-    let container = NSView(frame: NSScreen.main?.frame ?? .zero)
-    container.wantsLayer = true
-    backdrop.material = .fullScreenUI
-    backdrop.blendingMode = .behindWindow
-    backdrop.state = .active
-    backdrop.frame = container.bounds
-    backdrop.autoresizingMask = [.width, .height]
-    container.addSubview(backdrop)
     panel.alphaValue = 0
     panel.animationBehavior = .none
-    let host = NSHostingView(rootView: LocalizedRoot(content: Screen(b: b)))
-    host.sizingOptions = []
-    host.frame = container.bounds
-    host.autoresizingMask = [.width, .height]
-    container.addSubview(host)
-    panel.contentView = container
+    if LauncherMode.current() == .fullScreen { installFullScreen() }
     b.close = { [weak self] in self?.dismiss() }
-    var type = EventTypeSpec(
-      eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-    InstallEventHandler(
-      GetApplicationEventTarget(),
-      { _, _, _ in
-        DispatchQueue.main.async { (NSApp.delegate as? Controller)?.toggle() }
-        return noErr
-      }, 1, &type, nil, nil)
-    let status = RegisterEventHotKey(
-      UInt32(kVK_Space), UInt32(controlKey | optionKey),
-      EventHotKeyID(signature: 0x4F52_4254, id: 1), GetApplicationEventTarget(), 0, &keyRef)
-    shortcutRegistered = status == noErr
+    b.$settings.removeDuplicates().dropFirst().sink { [weak self] value in
+      DispatchQueue.main.async {
+        guard let self, self.b.settings == value else { return }
+        self.settingsChanged()
+      }
+    }.store(in: &observers)
+    NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown,.rightMouseDown]) { [weak self] e in
+      guard let self, self.compact, self.b.visible, !self.b.settings, e.window === self.panel,
+        !self.panel.contentLayoutRect.insetBy(dx:16,dy:16).contains(e.locationInWindow) else {return e}
+      self.dismiss()
+      return nil
+    }
+    b.$layout.map { $0.appearance.blur }.removeDuplicates()
+      .sink { [weak self] in self?.backdrop.alphaValue = $0 }.store(in: &observers)
+    b.$visible.removeDuplicates().sink { visible in
+      if !visible { Integrations.shared.recording = false }
+      AppStatus.shared.display(visible)
+    }.store(in: &observers)
+    Integrations.shared.start()
     updateMenu()
     NSEvent.addLocalMonitorForEvents(matching: .leftMouseDragged) { [weak self] event in
       self?.transferToDock(event) == true ? nil : event
@@ -119,6 +135,21 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .scrollWheel, .magnify]) {
       [weak self] e in
       guard let self, self.panel.isKeyWindow, self.b.visible, !self.dockSession, self.panel.attachedSheet == nil else { return e }
+      if e.type == .keyDown && self.b.settings && Integrations.shared.recording {
+        Integrations.shared.capture(e)
+        return nil
+      }
+      if self.compact && !self.b.settings {
+        guard e.type == .keyDown else {return e}
+        if e.keyCode == 53 {
+          if let field = self.panel.firstResponder as? NSTextView, field.hasMarkedText() {return e}
+          self.compactModel.back()
+          return nil
+        }
+        if e.modifierFlags.contains(.command), e.keyCode == 43 {self.b.configure(); return nil}
+        return e
+      }
+      if self.b.customizing != nil && e.type != .keyDown { return e }
       if self.tracking != nil && e.type != .keyDown { return nil }
       if self.b.cleaning && e.type == .magnify { return nil }
       if self.b.pending != nil && e.type != .keyDown { return e }
@@ -145,8 +176,11 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       show(fromLaunch: true)
     } else {
       refresh()
-      if let screen = NSScreen.main { resize(screen) }
-      panel.contentView?.layoutSubtreeIfNeeded()
+      b.cloud.start(b)
+      if LauncherMode.current() == .fullScreen, let screen = NSScreen.main {
+        resize(screen)
+        panel.contentView?.layoutSubtreeIfNeeded()
+      }
     }
   }
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
@@ -180,16 +214,24 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   }
   func applicationDidChangeScreenParameters(_ notification: Notification) {
     welcome.resize()
-    if b.visible, let screen = panel.screen { resize(screen) }
+    if b.visible, let screen = panel.screen {
+      if compact { dockPoint = nil; settingsChanged() } else { resize(screen) }
+    }
   }
   func resize(_ screen: NSScreen) {
     b.width = screen.frame.width
     b.height = screen.frame.height
     panel.setFrame(screen.frame, display: true)
   }
-  @objc func toggle() {
+  func enterCorner(_ corner: HotCorner, on screen: NSScreen) {
+    guard !welcome.active, tracking == nil, b.drag == nil, !b.settings,
+      b.customizing == nil, b.pending == nil else { return }
+    toggleLauncher(corner: corner, screen: screen)
+  }
+  @objc func toggle() { toggleLauncher() }
+  private func toggleLauncher(corner: HotCorner = .off, screen: NSScreen? = nil) {
     if dockSession || panel.attachedSheet != nil || b.cleaning || welcome.shortcut() { return }
-    if b.visible { dismiss() } else { show() }
+    if b.visible { dismiss() } else { show(corner: corner, on: screen) }
   }
   func refresh() {
     if b.needsScan || Date().timeIntervalSince(lastScan) > 30 {
@@ -205,7 +247,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
   }
   func pinch(_ event: Pinch.Event, device: UInt) {
-    guard !dockSession, panel.attachedSheet == nil else { return }
+    guard !dockSession, panel.attachedSheet == nil, !b.visible || (!b.settings && b.customizing == nil) else { return }
     if welcome.active { welcome.pinch(event, device: device); return }
     if needsWelcome {
       switch event {
@@ -249,14 +291,15 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       }
     }
   }
-  func show(fromLaunch: Bool = false) {
+  func show(fromLaunch: Bool = false, corner: HotCorner = .off, on target: NSScreen? = nil) {
     if needsWelcome || welcome.active { startWelcome(); return }
     generation += 1
     guard
-      let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+      let screen = target ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
     else { return }
     if tracking == nil || b.layout.pages.isEmpty || b.needsScan { refresh() }
+    b.cloud.start(b)
     panel.makeFirstResponder(nil)
     b.query = ""
     b.page = 0
@@ -264,6 +307,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     b.group = nil
     b.slide.reset()
     b.settings = false
+    b.customizing = nil
     if b.pending != nil { b.finishReview() }
     b.selected = nil
     b.drag = nil
@@ -274,9 +318,27 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     b.marked.removeAll()
     let orientation = UserDefaults.standard.persistentDomain(forName: "com.apple.dock")?["orientation"]
     dockEdge = DockEdge(rawValue: orientation as? String ?? "") ?? .bottom
-    resize(screen)
+    openingCorner = corner
+    compact = LauncherMode.current() == .compact
+    if compact {
+      let point = NSEvent.mouseLocation
+      let area = screen.visibleFrame
+      let nearDock = switch dockEdge {
+      case .bottom: point.y < max(screen.frame.minY + 90, area.minY + 12)
+      case .left: point.x < max(screen.frame.minX + 90, area.minX + 12)
+      case .right: point.x > min(screen.frame.maxX - 90, area.maxX - 12)
+      }
+      dockPoint = fromLaunch && nearDock ? point : nil
+      b.width = area.width
+      b.height = area.height
+      compactModel.prepare()
+      presentCompact(on:screen)
+    } else {
+      resize(screen)
+      if fullContent == nil || panel.contentView !== fullContent { installFullScreen() }
+    }
     openingFocus = fromLaunch ? OpeningFocus() : nil
-    NSApp.presentationOptions = [.hideDock, .hideMenuBar]
+    NSApp.presentationOptions = compact ? [] : [.hideDock, .hideMenuBar]
     if NSApp.isHidden { NSApp.unhide(nil) }
     NSApp.activate()
     b.focus += 1

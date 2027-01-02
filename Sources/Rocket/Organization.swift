@@ -15,7 +15,7 @@ extension Layout {
   // Keep the original reading order, including selections spanning several pages.
   mutating func moveBatch(_ tiles: [Tile], page: Int, index: Int, onto target: Tile?) {
     let ids = Set(tiles.map(\.id))
-    guard !tiles.isEmpty, tiles.allSatisfy({ !$0.folder }),
+    guard target?.rule == nil, !tiles.isEmpty, tiles.allSatisfy({ !$0.folder }),
       target.map({ !ids.contains($0.id) }) ?? true
     else { return }
     let preceding =
@@ -85,15 +85,24 @@ extension Layout {
     var result = try JSONDecoder().decode(Layout.self, from: data)
     var visited = result.hidden
     var folders = Set<String>()
-    for page in result.pages {
+    var rules = Set<SmartRule>()
+    for page in result.pages + result.parked {
       guard page.count <= result.capacity else { throw CocoaError(.fileReadCorruptFile) }
       for t in page {
+        if let rule = t.rule {
+          guard t.folder, t.apps.isEmpty, folders.insert(t.id).inserted,
+                rules.insert(rule).inserted else { throw CocoaError(.fileReadCorruptFile) }
+          continue
+        }
         guard t.folder ? (t.apps.count >= 2 && folders.insert(t.id).inserted) : t.apps == [t.id],
           t.apps.allSatisfy({ visited.insert($0).inserted })
         else {
           throw CocoaError(.fileReadCorruptFile)
         }
       }
+    }
+    guard result.styles.values.allSatisfy({ $0.valid }) else {
+      throw CocoaError(.fileReadCorruptFile)
     }
     result.clean(catalog)
     for app in catalog.values.sorted(by: {
@@ -118,6 +127,7 @@ extension Board {
   }
 
   func move(_ tile: Tile, page destination: Int, index: Int, onto target: Tile? = nil) {
+    guard folder?.rule == nil, target?.rule == nil else { return }
     let tiles = batch(tile)
     update { value in
       if let group {

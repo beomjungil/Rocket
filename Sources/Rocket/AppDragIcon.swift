@@ -78,20 +78,22 @@ enum DockEdge: String {
   }
 }
 
-// Hand the drag to AppKit only after the pointer leaves the grid for the Dock.
+// Option-drag hands a copy to Finder. An ordinary drag still targets the Dock edge.
 // The Dock decides whether to accept the URL. Rocket never edits Dock preferences.
 extension Controller: NSDraggingSource {
   func transferToDock(_ event: NSEvent) -> Bool {
     guard event.window === panel, b.visible, let tile = b.drag, !tile.folder,
           b.marked.count <= 1, let view = panel.contentView else { return false }
     let point = event.locationInWindow
-    guard dockEdge.contains(point, in: panel.frame.size) else { return false }
+    let copyToFinder = event.modifierFlags.contains(.option)
+    guard copyToFinder || dockEdge.contains(point, in: panel.frame.size) else { return false }
     let item = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: tile.id) as NSURL)
     let center = view.convert(point, from: nil)
     item.setDraggingFrame(NSRect(x: center.x - 36, y: center.y - 36, width: 72, height: 72),
                           contents: b.library.icon(tile.id))
     b.drag = nil
     b.target = nil
+    finderCopy = copyToFinder
     dockSession = true
     let session = view.beginDraggingSession(with: [item], event: event, source: self)
     session.animatesToStartingPositionsOnCancelOrFail = false
@@ -107,7 +109,7 @@ extension Controller: NSDraggingSource {
 
   func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext)
     -> NSDragOperation {
-    context == .outsideApplication ? [.link, .copy, .generic] : []
+    context == .outsideApplication ? (finderCopy ? .copy : [.link, .copy, .generic]) : []
   }
 
   func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {

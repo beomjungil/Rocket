@@ -47,21 +47,12 @@ import SwiftUI
 
 struct UpdateSettings: View {
   @ObservedObject private var updates = Updates.shared
-  private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-
   var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      HStack {
-        Text("Rocket " + version).font(.headline)
-        Spacer()
-        Button(tr("Check for Updates…"), action: updates.check)
-          .buttonStyle(.glass).disabled(!updates.canCheck)
-      }
       Toggle(tr("Automatically check for updates"), isOn: Binding(
         get: { updates.checks }, set: updates.setChecks))
       Toggle(tr("Automatically download and install updates"), isOn: Binding(
         get: { updates.checks && updates.installs }, set: updates.setInstalls))
         .disabled(!updates.checks)
-    }.toggleStyle(.switch)
+    HStack { Spacer(); Button(tr("Check for Updates…"), action: updates.check).disabled(!updates.canCheck) }
   }
 }

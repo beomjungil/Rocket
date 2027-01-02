@@ -14,11 +14,16 @@ struct Metrics {
   let area: CGSize
   let folder: Bool
   var columns = 7, lines = 5
+  var scale: CGFloat = 1
+  var spacing: CGFloat = 1
   var cols: Int { folder ? 3 : columns }
   var rows: Int { folder ? 3 : lines }
   var w: CGFloat { area.width / CGFloat(cols) }
   var h: CGFloat { area.height / CGFloat(rows) }
-  var icon: CGFloat { min(132, min(w * 0.72, min(h * 0.76, h - 17))) }
+  var icon: CGFloat {
+    let base = min(132, w / spacing * 0.72, h / spacing * 0.76, h / spacing - 17)
+    return max(12, min(base * scale, w * 0.92, h - 19))
+  }
   func center(_ i: Int) -> CGPoint {
     CGPoint(x: (CGFloat(i % cols) + 0.5) * w, y: (CGFloat(i / cols) + 0.5) * h)
   }
@@ -41,18 +46,20 @@ struct Icon: View {
   @Environment(\.calendar) private var calendar
   let tile: Tile
   let side: CGFloat
-  let lib: Library
+  @ObservedObject var lib: Library
   var source: CGSize? = nil
   var viewport: CGSize? = nil
+  var previewTint: Int? = nil
   var body: some View {
     if tile.folder {
       ZStack {
         // Keep the very same glass surface mounted while the folder is open.
-        FolderPlate(icon: side, viewport: viewport)
-          .offset(x: viewport == nil ? 0 : -(source?.width ?? 0),
-                  y: viewport == nil ? 0 : -(source?.height ?? 0))
+        FolderPlate(icon: side, viewport: viewport, tint: previewTint ?? lib.styles[tile.id]?.tint ?? 0)
+          .offset(
+            x: viewport == nil ? 0 : -(source?.width ?? 0),
+            y: viewport == nil ? 0 : -(source?.height ?? 0))
         if source == nil {
-          ForEach(Array(tile.apps.prefix(9).enumerated()), id: \.element) { i, id in
+          ForEach(Array(lib.members(tile).prefix(9).enumerated()), id: \.element) { i, id in
             appIcon(id, side: side * 0.228)
               .offset(x: CGFloat(i % 3 - 1) * side * 0.234, y: CGFloat(i / 3 - 1) * side * 0.234)
           }
@@ -64,7 +71,7 @@ struct Icon: View {
   }
 
   @ViewBuilder private func appIcon(_ id: String, side: CGFloat) -> some View {
-    if id.hasSuffix("/Calendar.app") {
+    if id.hasSuffix("/Calendar.app") && lib.customIcons[id] == nil {
       TimelineView(.periodic(from: .now, by: 60)) { tick in
         VStack(spacing: -side * 0.055) {
           Text(tick.date, format: .dateTime.weekday(.abbreviated)).textCase(.uppercase)
@@ -87,6 +94,7 @@ struct Icon: View {
 struct Cell: View {
   let b: Board
   let tile: Tile
+  var displayName: String
   let m: Metrics
   let active: Bool
   let source: CGSize?
@@ -98,15 +106,21 @@ struct Cell: View {
   @State private var edgeTask: Task<Void, Never>?
   var body: some View {
     VStack(spacing: 0) {
-      Icon(tile: tile, side: m.icon, lib: b.library, source: source,
-           viewport: viewport)
-        .animation(.easeOut(duration: 0.14)) {
-          $0.scaleEffect(b.reduce || source != nil ? 1 : b.target == tile.id ? 1.12 : hover ? 1.045 : 1)
-        }
-        .modifier(Wiggle(on: organizing && !b.reduce && b.drag == nil, seed: tile.id.hashValue))
+      Icon(
+        tile: tile, side: m.icon, lib: b.library, source: source,
+        viewport: viewport
+      )
+      .animation(.easeOut(duration: 0.14)) {
+        $0.scaleEffect(
+          b.reduce || source != nil ? 1 : b.target == tile.id ? 1.12 : hover ? 1.045 : 1)
+      }
+      .overlay {
+        if !tile.folder && thumbnail == 0 { AppIndicators(path: tile.id).allowsHitTesting(false) }
+      }
+      .modifier(Wiggle(on: organizing && !b.reduce && b.drag == nil, seed: tile.id.hashValue))
       HStack(spacing: 5) {
         if b.library.unseen.contains(tile.id) { Circle().fill(.cyan).frame(width: 7, height: 7) }
-        Text(tile.name).font(.system(size: min(15, max(12, m.icon * 0.132)), weight: .medium))
+        Text(displayName).font(.system(size: min(15, max(12, m.icon * 0.132)), weight: .medium))
           .lineLimit(1)
           .shadow(color: .black.opacity(0.9), radius: 2, y: 1)
       }.frame(maxWidth: m.w - 8).frame(height: 18).opacity(thumbnail > 0 ? 0 : 1)
@@ -118,7 +132,10 @@ struct Cell: View {
         .white.opacity(active || marked || b.target == tile.id ? 0.19 : 0))
     )
     .contentShape(Rectangle())
-    .opacity(b.drag?.id == tile.id || (marked && b.drag.map { b.marked.contains($0.id) } == true) ? 0.25 : 1)
+    .opacity(
+      b.drag?.id == tile.id || (marked && b.drag.map { b.marked.contains($0.id) } == true)
+        ? 0.25 : 1
+    )
     .overlay {
       if marked {
         Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
@@ -130,8 +147,7 @@ struct Cell: View {
     .onHover { hover = $0 }
     .onTapGesture {
       guard b.pending == nil, b.drag == nil else { return }
-      if b.organizing && !tile.folder { b.toggleSelection(tile) }
-      else { b.open(tile) }
+      if b.organizing && !tile.folder { b.toggleSelection(tile) } else { b.open(tile) }
     }
     .simultaneousGesture(
       LongPressGesture(minimumDuration: 0.55, maximumDistance: 5).onEnded { _ in
@@ -139,11 +155,13 @@ struct Cell: View {
       }
     )
     .accessibilityAddTraits(.isButton)
-    .accessibilityAction { if organizing && !tile.folder { b.toggleSelection(tile) } else { b.open(tile) } }
+    .accessibilityAction {
+      if organizing && !tile.folder { b.toggleSelection(tile) } else { b.open(tile) }
+    }
     .gesture(
       DragGesture(minimumDistance: 6, coordinateSpace: .named("grid"))
         .onChanged { v in
-          guard b.query.isEmpty, b.pending == nil else { return }
+          guard b.query.isEmpty, b.pending == nil, b.folder?.rule == nil else { return }
           if b.drag == nil {
             if !marked { b.marked.removeAll() }
             edgeTask?.cancel()
@@ -191,6 +209,7 @@ struct Cell: View {
       }
     }
     .contextMenu {
+      Button(tr("Customize…", "사용자화…")) { b.customizing = tile }
       if b.query.isEmpty { Button(tr("Edit Apps", "앱 편집")) { b.organize(true) } }
       if !tile.folder {
         Button(tr("Hide")) {
@@ -208,7 +227,9 @@ struct Cell: View {
           NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: tile.id)])
         }
       }
-      if b.group != nil { Button(tr("Move Out of Folder", "폴더에서 꺼내기")) { extract() } }
+      if b.group != nil && b.folder?.rule == nil {
+        Button(tr("Move Out of Folder", "폴더에서 꺼내기")) { extract() }
+      }
       if b.normal {
         Menu(tr("Move to Page", "페이지로 이동")) {
           ForEach(0..<b.count, id: \.self) { p in
@@ -221,12 +242,19 @@ struct Cell: View {
             b.open(tile)
             b.editing = true
           }
-          Button(tr("Ungroup", "폴더 풀기")) {
-            b.update { layout in
-              guard let i = layout.pages[b.page].firstIndex(of: tile) else { return }
-              layout.pages[b.page].remove(at: i)
-              for id in tile.apps.reversed() {
-                if let app = b.library.catalog[id] { layout.insert(app, page: b.page, at: i) }
+          if let rule = tile.rule {
+            Button(tr("Remove Smart Folder", "스마트 폴더 제거")) {
+              b.update { $0.setSmart(rule, enabled: false, page: b.page) }
+            }
+          } else {
+            Button(tr("Ungroup", "폴더 풀기")) {
+              b.update { layout in
+                guard let i = layout.pages[b.page].firstIndex(of: tile) else { return }
+                layout.pages[b.page].remove(at: i)
+                layout.styles[tile.id] = nil
+                for id in tile.apps.reversed() {
+                  if let app = b.library.catalog[id] { layout.insert(app, page: b.page, at: i) }
+                }
               }
             }
           }
@@ -250,7 +278,8 @@ struct Cell: View {
     }
     let c = m.center(i)
     let t = b.tiles(b.page)[i]
-    return t.id != tile.id && !b.marked.contains(t.id) && hypot(c.x - p.x, c.y - 9 - p.y) < m.icon * 0.33 ? t : nil
+    return t.rule == nil && t.id != tile.id && !b.marked.contains(t.id)
+      && hypot(c.x - p.x, c.y - 9 - p.y) < m.icon * 0.33 ? t : nil
   }
 }
 
@@ -310,7 +339,10 @@ struct FolderPageOffset: GeometryEffect {
   var width: CGFloat
   var animatableData: AnimatablePair<CGFloat, CGFloat> {
     get { AnimatablePair(distance, width) }
-    set { distance = newValue.first; width = newValue.second }
+    set {
+      distance = newValue.first
+      width = newValue.second
+    }
   }
   func effectValue(size: CGSize) -> ProjectionTransform {
     ProjectionTransform(CGAffineTransform(translationX: distance * width, y: 0))
@@ -320,13 +352,15 @@ struct FolderPageOffset: GeometryEffect {
 struct FolderPlate: View {
   let icon: CGFloat
   var viewport: CGSize? = nil
+  var tint = 0
   var size: CGSize { viewport ?? CGSize(width: icon * 0.82, height: icon * 0.82) }
   var shape: RoundedRectangle {
     RoundedRectangle(cornerRadius: viewport == nil ? icon * 0.20 : 48, style: .continuous)
   }
   var body: some View {
     Color.clear.frame(width: size.width, height: size.height)
-      .glassEffect(.regular, in: shape)
+      .glassEffect(
+        tint == 0 ? .regular : .regular.tint(TileStyle.colors[tint].opacity(0.42)), in: shape)
   }
 }
 
@@ -338,40 +372,50 @@ struct GridView: View {
   var body: some View {
     let active = m.folder == (b.group != nil)
     let page = m.folder ? b.sub : b.page
-    let apps = folder?.apps.compactMap { b.library.catalog[$0] } ?? b.results
+    let apps = m.folder ? b.items : b.results
     let capacity = m.folder ? 9 : b.layout.capacity
     let home = !m.folder && b.query.isEmpty
     let total = home ? b.layout.pages.count : (apps.count + capacity - 1) / capacity
-    let span = thumbnail > 0 ? FolderPlate(icon: thumbnail).size.width : FolderGeometry(side: m.area.width).viewport.width
-    let viewport = b.expanded ? FolderGeometry(side: FolderGeometry.side(forHeight: b.height)).viewport : nil
+    let span =
+      thumbnail > 0
+      ? FolderPlate(icon: thumbnail).size.width : FolderGeometry(side: m.area.width).viewport.width
+    let viewport =
+      b.expanded ? FolderGeometry(side: FolderGeometry.side(forHeight: b.height)).viewport : nil
     let turn = FolderPagePosition(current: page, expanded: b.expanded || b.reduce)
     ZStack {
       ZStack {
         ForEach(0..<total, id: \.self) { p in
-          if abs(p - page) <= 1 || (active && b.drag != nil && p == b.pointer.sourcePage) || (m.folder && p == 0) {
+          if abs(p - page) <= 1 || (active && b.drag != nil && p == b.pointer.sourcePage)
+            || (m.folder && p == 0)
+          {
             let tiles =
               home ? b.layout.pages[p] : Array(apps.dropFirst(p * capacity).prefix(capacity))
             ZStack(alignment: .topLeading) {
               ForEach(Array(tiles.enumerated()), id: \.element.id) { i, t in
                 let moving = !m.folder && b.group == t.id
                 Cell(
-                  b: b, tile: t, m: m, active: active && p == page && b.selected == i,
+                  b: b, tile: t, displayName: b.library.title(t), m: m,
+                  active: active && p == page && b.selected == i,
                   source: moving ? m.folderOrigin(i) : nil,
                   viewport: moving ? viewport : nil, thumbnail: thumbnail,
-                  organizing: b.organizing && active && p == page && b.pending == nil, marked: b.marked.contains(t.id)
+                  organizing: b.organizing && active && p == page && b.pending == nil,
+                  marked: b.marked.contains(t.id)
                 )
                 .modifier(
                   CellMotion(
                     entrance: p == page && active ? b.entrance : b.stationary, m: m, index: i,
-                    thumbnail: thumbnail))
+                    thumbnail: thumbnail)
+                )
                 .blur(radius: !m.folder && !moving && b.expanded ? 12 : 0)
                 .zIndex(moving ? 1 : 0)
               }
             }.frame(width: m.area.width, height: m.area.height)
               .opacity(!m.folder || turn.visible(p) ? 1 : 0)
-              .modifier(FolderPageOffset(
-                distance: CGFloat(m.folder ? turn.distance(p) : p - page),
-                width: m.folder ? span : b.width))
+              .modifier(
+                FolderPageOffset(
+                  distance: CGFloat(m.folder ? turn.distance(p) : p - page),
+                  width: m.folder ? span : b.width)
+              )
               .allowsHitTesting(p == page || b.drag != nil)
               .transition(.identity)
           }
@@ -381,7 +425,8 @@ struct GridView: View {
         Icon(tile: tile, side: m.icon * 1.07, lib: b.library)
           .overlay(alignment: .topTrailing) {
             if b.marked.count > 1 && b.marked.contains(tile.id) {
-              Text(String(b.marked.count)).font(.headline).padding(8).background(Color.accentColor, in: Circle())
+              Text(String(b.marked.count)).font(.headline).padding(8).background(
+                Color.accentColor, in: Circle())
             }
           }.shadow(radius: 10).modifier(DragPosition(pointer: b.pointer))
           .allowsHitTesting(false)

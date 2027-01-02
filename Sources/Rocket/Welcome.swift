@@ -3,7 +3,7 @@ import SwiftUI
 import IOKit
 
 enum WelcomeStep: Int, CaseIterable {
-  case welcome, launch, search, organize, folder, icon, dock, trackpad, practice
+  case welcome, launch, search, mode, organize, folder, icon, dock, trackpad, practice
 
   static func steps(trackpad: Bool) -> [Self] {
     allCases.filter { trackpad || $0 != .trackpad }
@@ -44,6 +44,7 @@ enum WelcomeStep: Int, CaseIterable {
     case .welcome: tr("Welcome to Rocket", "Rocket 시작하기")
     case .launch: trackpad ? tr("Open with a pinch", "손가락을 모아 열기") : tr("Open with a shortcut", "단축키로 열기")
     case .search: tr("Type to find an app", "이름으로 앱 찾기")
+    case .mode: tr("View Mode")
     case .organize: tr("Move an app", "앱 옮기기")
     case .folder: tr("Create a folder", "폴더 만들기")
     case .icon: tr("Choose your Dock icon", "Dock 아이콘 선택")
@@ -52,8 +53,18 @@ enum WelcomeStep: Int, CaseIterable {
     case .practice: tr("Give it a try", "직접 열어보세요")
     }
   }
-  func detail(trackpad: Bool) -> String {
-    switch self {
+  @MainActor func detail(trackpad: Bool) -> String {
+    let input = Integrations.shared
+    if input.shortcut != .standard {
+      if self == .launch && !trackpad {
+        return String(format: tr("Press %@ to open or close Rocket.", "%@ 키로 Rocket을 열거나 닫으세요."), input.shortcutTitle)
+      }
+      if self == .practice {
+        let shortcut = String(format: tr("Press %@ now to open your apps.", "지금 %@ 키를 눌러 앱을 열어보세요."), input.shortcutTitle)
+        return trackpad ? tr("Open with a pinch", "손가락을 모아 열기") + "\n" + shortcut : shortcut
+      }
+    }
+    return switch self {
     case .welcome:
       tr("All your apps, right where you left them.\nTake a moment to learn the essentials.",
          "자주 쓰는 앱을 원하는 자리에 두고 바로 열어보세요.\nRocket의 기본 동작을 함께 살펴봅니다.")
@@ -65,6 +76,8 @@ enum WelcomeStep: Int, CaseIterable {
     case .search:
       tr("Start typing as soon as Rocket opens.\nPress Return to open the selected app.",
          "Rocket이 열리면 바로 앱 이름을 입력하세요.\nReturn 키를 누르면 선택된 앱이 열립니다.")
+    case .mode:
+      tr("You can change this later in Settings.")
     case .organize:
       tr("Press and hold until the icons jiggle.\nDrag an app between two others to move it.",
          "아이콘이 흔들릴 때까지 길게 누르세요.\n다른 앱 사이로 드래그하면 자리가 바뀝니다.")
@@ -162,7 +175,7 @@ enum WelcomeStep: Int, CaseIterable {
       material.material = .fullScreenUI
       material.state = .active
       material.autoresizingMask = [.width, .height]
-      let view = WelcomeView(board: board, steps: WelcomeStep.steps(
+      let view = WelcomeView(board: board, tourSteps: WelcomeStep.steps(
         trackpad: board.deviceCount > 0 && board.pinchEnabled && WelcomeStep.hasTrackpad),
         practice: practice,
         dockVisibility: { [weak self] visible in
@@ -272,7 +285,11 @@ private struct WelcomeEntrance: ViewModifier {
 
 struct WelcomeView: View {
   @ObservedObject var board: Board
-  let steps: [WelcomeStep]
+  let tourSteps: [WelcomeStep]
+  @AppStorage(LauncherMode.key) private var mode = LauncherMode.fullScreen
+  private var steps: [WelcomeStep] {
+    tourSteps.filter { mode == .fullScreen || ($0 != .organize && $0 != .folder) }
+  }
   let practice: TourPractice
   let dockVisibility: (Bool) -> Void
   let settings: (Bool) -> Bool
@@ -390,7 +407,9 @@ struct WelcomeView: View {
   }
 
   @ViewBuilder private var illustration: some View {
-    if step.demo {
+    if step == .mode {
+      ModeTour(icon: board.iconChoice)
+    } else if step.demo {
       TourGrid(step: step, trackpad: trackpad, replay: replay)
     } else if step == .icon {
       DockPicker(board: board)
