@@ -1,27 +1,4 @@
-import SwiftUI
-
-// Both destinations expect a file URL. Dragging an NSImage would export a picture.
-struct AppDragIcon: NSViewRepresentable {
-  let icon: RocketIcon
-
-  func makeNSView(context: Context) -> DragSource {
-    let view = DragSource()
-    view.imageScaling = .scaleProportionallyUpOrDown
-    view.imageAlignment = .alignCenter
-    view.clipsToBounds = true
-    view.setAccessibilityLabel("Rocket.app")
-    view.setAccessibilityElement(true)
-    return view
-  }
-
-  func sizeThatFits(_ proposal: ProposedViewSize, nsView: DragSource, context: Context) -> CGSize? {
-    proposal.replacingUnspecifiedDimensions(by: CGSize(width: 44, height: 44))
-  }
-
-  func updateNSView(_ view: DragSource, context: Context) {
-    view.image = icon.image
-  }
-
+import AppKit
   final class DragSource: NSImageView, NSDraggingSource {
     private var down: NSEvent?
     override var mouseDownCanMoveWindow: Bool { false }
@@ -65,7 +42,6 @@ struct AppDragIcon: NSViewRepresentable {
       alphaValue = 1
     }
   }
-}
 
 enum DockEdge: String {
   case bottom, left, right

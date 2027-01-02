@@ -1,5 +1,6 @@
+import Combine
 import Sparkle
-import SwiftUI
+import AppKit
 
 @MainActor final class Updates: NSObject, ObservableObject, @preconcurrency SPUStandardUserDriverDelegate {
   static let shared = Updates()
@@ -42,17 +43,5 @@ import SwiftUI
     if handleShowingUpdate, let launcher = NSApp.delegate as? Controller, !launcher.b.cleaning {
       launcher.dismiss(forUpdate: true)
     }
-  }
-}
-
-struct UpdateSettings: View {
-  @ObservedObject private var updates = Updates.shared
-  var body: some View {
-      Toggle(tr("Automatically check for updates"), isOn: Binding(
-        get: { updates.checks }, set: updates.setChecks))
-      Toggle(tr("Automatically download and install updates"), isOn: Binding(
-        get: { updates.checks && updates.installs }, set: updates.setInstalls))
-        .disabled(!updates.checks)
-    HStack { Spacer(); Button(tr("Check for Updates…"), action: updates.check).disabled(!updates.canCheck) }
   }
 }

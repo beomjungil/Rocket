@@ -1,5 +1,5 @@
+import AppKit
 import Combine
-import SwiftUI
 import IOKit
 
 enum WelcomeStep: Int, CaseIterable {
@@ -21,8 +21,11 @@ enum WelcomeStep: Int, CaseIterable {
   static var hasTrackpad: Bool {
     // MultitouchSupport also enumerates Magic Mouse devices.
     var devices: io_iterator_t = 0
-    guard IOServiceGetMatchingServices(kIOMainPortDefault,
-      IOServiceMatching("AppleMultitouchDevice"), &devices) == KERN_SUCCESS else { return false }
+    guard
+      IOServiceGetMatchingServices(
+        kIOMainPortDefault,
+        IOServiceMatching("AppleMultitouchDevice"), &devices) == KERN_SUCCESS
+    else { return false }
     defer { IOObjectRelease(devices) }
     while true {
       let device = IOIteratorNext(devices)
@@ -30,7 +33,8 @@ enum WelcomeStep: Int, CaseIterable {
       defer { IOObjectRelease(device) }
       for key in ["Product", "HIDScrollAccelerationType"] {
         if let value = IORegistryEntryCreateCFProperty(device, key as CFString, nil, 0)?
-          .takeRetainedValue() as? String, value.localizedCaseInsensitiveContains("trackpad") {
+          .takeRetainedValue() as? String, value.localizedCaseInsensitiveContains("trackpad")
+        {
           return true
         }
       }
@@ -42,7 +46,8 @@ enum WelcomeStep: Int, CaseIterable {
   func title(trackpad: Bool) -> String {
     switch self {
     case .welcome: tr("Welcome to Rocket", "Rocket 시작하기")
-    case .launch: trackpad ? tr("Open with a pinch", "손가락을 모아 열기") : tr("Open with a shortcut", "단축키로 열기")
+    case .launch:
+      trackpad ? tr("Open with a pinch", "손가락을 모아 열기") : tr("Open with a shortcut", "단축키로 열기")
     case .search: tr("Type to find an app", "이름으로 앱 찾기")
     case .mode: tr("View Mode")
     case .organize: tr("Move an app", "앱 옮기기")
@@ -57,43 +62,57 @@ enum WelcomeStep: Int, CaseIterable {
     let input = Integrations.shared
     if input.shortcut != .standard {
       if self == .launch && !trackpad {
-        return String(format: tr("Press %@ to open or close Rocket.", "%@ 키로 Rocket을 열거나 닫으세요."), input.shortcutTitle)
+        return String(
+          format: tr("Press %@ to open or close Rocket.", "%@ 키로 Rocket을 열거나 닫으세요."),
+          input.shortcutTitle)
       }
       if self == .practice {
-        let shortcut = String(format: tr("Press %@ now to open your apps.", "지금 %@ 키를 눌러 앱을 열어보세요."), input.shortcutTitle)
+        let shortcut = String(
+          format: tr("Press %@ now to open your apps.", "지금 %@ 키를 눌러 앱을 열어보세요."),
+          input.shortcutTitle)
         return trackpad ? tr("Open with a pinch", "손가락을 모아 열기") + "\n" + shortcut : shortcut
       }
     }
     return switch self {
     case .welcome:
-      tr("All your apps, right where you left them.\nTake a moment to learn the essentials.",
-         "자주 쓰는 앱을 원하는 자리에 두고 바로 열어보세요.\nRocket의 기본 동작을 함께 살펴봅니다.")
+      tr(
+        "All your apps, right where you left them.\nTake a moment to learn the essentials.",
+        "자주 쓰는 앱을 원하는 자리에 두고 바로 열어보세요.\nRocket의 기본 동작을 함께 살펴봅니다.")
     case .launch:
-      trackpad ? tr("Bring your thumb and three fingers together.\nSpread them apart to close Rocket.",
-                    "엄지와 세 손가락을 모으면 앱이 나타납니다.\n다시 펼치면 Rocket이 닫힙니다.")
-        : tr("Press Control, Option, and Space together.\nUse the same shortcut to close Rocket.",
-             "Control, Option, 스페이스 바를 함께 누르세요.\n같은 단축키로 Rocket을 닫을 수 있습니다.")
+      trackpad
+        ? tr(
+          "Bring your thumb and three fingers together.\nSpread them apart to close Rocket.",
+          "엄지와 세 손가락을 모으면 앱이 나타납니다.\n다시 펼치면 Rocket이 닫힙니다.")
+        : tr(
+          "Press Control, Option, and Space together.\nUse the same shortcut to close Rocket.",
+          "Control, Option, 스페이스 바를 함께 누르세요.\n같은 단축키로 Rocket을 닫을 수 있습니다.")
     case .search:
-      tr("Start typing as soon as Rocket opens.\nPress Return to open the selected app.",
-         "Rocket이 열리면 바로 앱 이름을 입력하세요.\nReturn 키를 누르면 선택된 앱이 열립니다.")
+      tr(
+        "Start typing as soon as Rocket opens.\nPress Return to open the selected app.",
+        "Rocket이 열리면 바로 앱 이름을 입력하세요.\nReturn 키를 누르면 선택된 앱이 열립니다.")
     case .mode:
       tr("You can change this later in Settings.")
     case .organize:
-      tr("Press and hold until the icons jiggle.\nDrag an app between two others to move it.",
-         "아이콘이 흔들릴 때까지 길게 누르세요.\n다른 앱 사이로 드래그하면 자리가 바뀝니다.")
+      tr(
+        "Press and hold until the icons jiggle.\nDrag an app between two others to move it.",
+        "아이콘이 흔들릴 때까지 길게 누르세요.\n다른 앱 사이로 드래그하면 자리가 바뀝니다.")
     case .folder:
-      tr("Drag one app onto another and pause.\nRelease to put both apps in a folder.",
-         "앱을 다른 앱 위로 끌어 잠시 기다리세요.\n손을 떼면 두 앱이 폴더에 담깁니다.")
+      tr(
+        "Drag one app onto another and pause.\nRelease to put both apps in a folder.",
+        "앱을 다른 앱 위로 끌어 잠시 기다리세요.\n손을 떼면 두 앱이 폴더에 담깁니다.")
     case .icon:
-      tr("Choose an icon to see it in the Dock above.\nYou can change it anytime in Settings.",
-         "아이콘을 선택하면 위의 Dock에서 확인할 수 있습니다.\n나중에 설정에서 변경할 수 있습니다.")
+      tr(
+        "Choose an icon to see it in the Dock above.\nYou can change it anytime in Settings.",
+        "아이콘을 선택하면 위의 Dock에서 확인할 수 있습니다.\n나중에 설정에서 변경할 수 있습니다.")
     case .dock:
       tr("Press and hold the Rocket icon above, then drag it between apps in the Dock and release.")
     case .trackpad:
       tr("Trackpad → More Gestures") + "\n" + tr("1. Turn off Show Desktop.\n2. Turn off Apps.")
     case .practice:
-      trackpad ? tr("Pinch now to open your own apps.\nYou can also press ⌃ ⌥ Space.",
-                    "지금 엄지와 세 손가락을 모아 앱을 열어보세요.\n⌃ ⌥ Space로도 열 수 있습니다.")
+      trackpad
+        ? tr(
+          "Pinch now to open your own apps.\nYou can also press ⌃ ⌥ Space.",
+          "지금 엄지와 세 손가락을 모아 앱을 열어보세요.\n⌃ ⌥ Space로도 열 수 있습니다.")
         : tr("Press ⌃ ⌥ Space now to open your apps.", "지금 ⌃ ⌥ Space를 눌러 앱을 열어보세요.")
     }
   }
@@ -116,7 +135,7 @@ enum WelcomeStep: Int, CaseIterable {
       guard device == id else { return false }
       device = nil
       if commit { return true }
-      withAnimation(.smooth(duration: 0.2)) { progress = 0 }
+      progress = 0
     }
     return false
   }
@@ -155,11 +174,14 @@ enum WelcomeStep: Int, CaseIterable {
   var active: Bool { window != nil }
 
   func present(board: Board, finish: @escaping () -> Void) {
-    guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
-      ?? NSScreen.main else { return }
+    guard
+      let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+        ?? NSScreen.main
+    else { return }
     if window == nil {
-      let panel = Panel(contentRect: screen.frame, styleMask: [.borderless],
-                        backing: .buffered, defer: false)
+      let panel = Panel(
+        contentRect: screen.frame, styleMask: [.borderless],
+        backing: .buffered, defer: false)
       panel.isReleasedWhenClosed = false
       panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
       panel.hidesOnDeactivate = true
@@ -175,17 +197,20 @@ enum WelcomeStep: Int, CaseIterable {
       material.material = .fullScreenUI
       material.state = .active
       material.autoresizingMask = [.width, .height]
-      let view = WelcomeView(board: board, tourSteps: WelcomeStep.steps(
-        trackpad: board.deviceCount > 0 && board.pinchEnabled && WelcomeStep.hasTrackpad),
+      let host = WelcomeView(
+        board: board,
+        tourSteps: WelcomeStep.steps(
+          trackpad: board.deviceCount > 0 && board.pinchEnabled && WelcomeStep.hasTrackpad),
         practice: practice,
         dockVisibility: { [weak self] visible in
           self?.showingDock = visible
           self?.updatePresentation()
         },
-        settings: { [weak self] guided in self?.openSettings(guided: guided, icon: board.iconChoice) ?? false },
+        settings: { [weak self] guided in
+          self?.openSettings(guided: guided, icon: board.iconChoice) ?? false
+        },
         done: { [weak self] in self?.complete() })
-      let host = NSHostingView(rootView: LocalizedRoot(content: view))
-      host.sizingOptions = []
+
       host.frame = material.bounds
       host.autoresizingMask = [.width, .height]
       material.addSubview(host)
@@ -197,7 +222,9 @@ enum WelcomeStep: Int, CaseIterable {
   }
 
   func resize() {
-    if let screen = window?.screen ?? NSScreen.main { window?.setFrame(screen.frame, display: true) }
+    if let screen = window?.screen ?? NSScreen.main {
+      window?.setFrame(screen.frame, display: true)
+    }
   }
 
   private func updatePresentation() {
@@ -243,7 +270,10 @@ enum WelcomeStep: Int, CaseIterable {
     window?.alphaValue = 0
     NSApp.presentationOptions = []
     guide = helper
-    if helper.start(on: screen, guided: guided, icon: icon, back: { [weak self] in self?.resume(NSScreen.main ?? screen) }) {
+    if helper.start(
+      on: screen, guided: guided, icon: icon,
+      back: { [weak self] in self?.resume(NSScreen.main ?? screen) })
+    {
       return true
     }
     resume(screen)
@@ -264,200 +294,227 @@ enum WelcomeStep: Int, CaseIterable {
     NSAnimationContext.runAnimationGroup { context in
       context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.32
       window.animator().alphaValue = 0
-    } completionHandler: { window.orderOut(nil) }
+    } completionHandler: {
+      window.orderOut(nil)
+    }
   }
 }
 
-private struct WelcomeEntrance: ViewModifier {
-  let appeared: Bool
-  let delay: Double
-  let travel: CGFloat
-  @Environment(\.accessibilityReduceMotion) private var reduce
-
-  func body(content: Content) -> some View {
-    content
-      .opacity(appeared ? 1 : 0)
-      .offset(y: appeared || reduce ? 0 : travel)
-      .animation(reduce ? .linear(duration: 0.14) :
-        .timingCurve(0.18, 0.78, 0.26, 1, duration: 0.58).delay(delay), value: appeared)
-  }
-}
-
-struct WelcomeView: View {
-  @ObservedObject var board: Board
+@MainActor final class WelcomeView: Surface {
+  let board: Board
   let tourSteps: [WelcomeStep]
-  @AppStorage(LauncherMode.key) private var mode = LauncherMode.fullScreen
-  private var steps: [WelcomeStep] {
-    tourSteps.filter { mode == .fullScreen || ($0 != .organize && $0 != .folder) }
-  }
   let practice: TourPractice
   let dockVisibility: (Bool) -> Void
   let settings: (Bool) -> Bool
-  @State private var replay = 0
-  @State private var trusted = AXIsProcessTrusted()
   let done: () -> Void
-  @State private var index = 0
-  @State private var failed = false
-  @State private var appeared = false
-  @Environment(\.accessibilityReduceMotion) private var reduce
-  private var step: WelcomeStep { steps[index] }
-  private var trackpad: Bool { steps.contains(.trackpad) }
-  private var last: Bool { index == steps.count - 1 }
-  private var motion: Animation { .easeInOut(duration: reduce ? 0.12 : 0.24) }
-
-  var body: some View {
-    VStack(spacing: 0) {
-      Spacer(minLength: 16)
-      VStack(spacing: 0) {
-        illustration.frame(height: step == .welcome ? 160 : 280)
-          .modifier(WelcomeEntrance(appeared: appeared, delay: 0.13, travel: 28))
-        VStack(spacing: 12) {
-          Text(step.title(trackpad: trackpad)).font(.system(size: 32, weight: .bold)).minimumScaleFactor(0.8).lineLimit(2)
-            .accessibilityAddTraits(.isHeader)
-          Text(step.detail(trackpad: trackpad)).font(.system(size: 16)).lineSpacing(3)
-            .foregroundStyle(.white.opacity(0.82)).fixedSize(horizontal: false, vertical: true)
+  var index = 0
+  var size = CGSize.zero
+  var steps: [WelcomeStep] {
+    tourSteps.filter { LauncherMode.current() == .fullScreen || ($0 != .organize && $0 != .folder) }
+  }
+  var step: WelcomeStep { steps[index] }
+  let demonstration = Motion()
+  let content = Surface()
+  init(
+    board: Board, tourSteps: [WelcomeStep], practice: TourPractice,
+    dockVisibility: @escaping (Bool) -> Void, settings: @escaping (Bool) -> Bool,
+    done: @escaping () -> Void
+  ) {
+    self.board = board
+    self.tourSteps = tourSteps
+    self.practice = practice
+    self.dockVisibility = dockVisibility
+    self.settings = settings
+    self.done = done
+    super.init(frame: .zero)
+    fill(.black.withAlphaComponent(0.22))
+    addSubview(content)
+    practice.gesturesConfigured.sink { [weak self] in
+      if self?.step == .trackpad { self?.advance(1) }
+    }.store(in: &bag)
+    NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification).sink {
+      [weak self] _ in
+      if self?.step == .trackpad { self?.refresh() }
+    }.store(in: &bag)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    if bounds.size != size {
+      size = bounds.size
+      refresh()
+    }
+  }
+  func advance(_ change: Int) {
+    guard steps.indices.contains(index + change) else { return }
+    index += change
+    dockVisibility(step == .dock)
+    practice.reset()
+    practice.ready = step == .practice
+    refresh()
+  }
+  func refresh() {
+    demonstration.stop()
+    content.clearViews()
+    let h: CGFloat = step == .welcome ? 160 : 280
+    let track = steps.contains(.trackpad)
+    let scale = min(1, bounds.width / 800, bounds.height / (h + 325))
+    content.frame = CGRect(center: bounds.center, 760 * scale, (h + 285) * scale)
+    content.bounds = CGRect(x: 0, y: 0, width: 760, height: h + 285)
+    let art = content.put(Surface(), CGRect(x: 100, y: 0, width: 560, height: h))
+    switch step {
+    case .mode:
+      let modes = LauncherMode.allCases
+      for (i, m) in modes.enumerated() {
+        let card = art.glass(CGRect(x: CGFloat(i) * 270 + 16, y: 36, width: 252, height: 204), 24)
+        let full = m == .fullScreen
+        let grid = card.put(
+          Surface(), CGRect(center: CGPoint(x: 126, y: 84), full ? 222 : 100, 134))
+        grid.fill(.white.withAlphaComponent(0.10), 14)
+        let columns = full ? 5 : 3
+        for j in 0..<(full ? 15 : 12) {
+          let icon = NSWorkspace.shared.icon(
+            forFile: "/System/Applications/" + TourScene.names[j % 10] + ".app")
+          let spacing: CGFloat = full ? 41 : 29
+          let x = grid.bounds.midX + CGFloat(j % columns - columns / 2) * spacing
+          grid.put(
+            NSImageView(image: icon),
+            CGRect(
+              center: CGPoint(x: x, y: CGFloat(j / columns) * spacing + (full ? 26 : 23)), spacing,
+              spacing)
+          ).imageScaling = .scaleProportionallyUpOrDown
         }
-        .frame(maxWidth: 750).multilineTextAlignment(.center).id(step).transition(.opacity)
-        .padding(.top, 20)
-        .modifier(WelcomeEntrance(appeared: appeared, delay: 0.23, travel: 22))
-        HStack(spacing: 7) {
-          ForEach(steps.indices, id: \.self) { i in
-            Circle().fill(Color.primary.opacity(i == index ? 0.7 : 0.16))
-              .frame(width: 6, height: 6)
-          }
+        let selected = LauncherMode.current() == m
+        card.label(
+          (selected ? "✓  " : "") + m.title, CGRect(x: 6, y: 164, width: 240, height: 30), 16,
+          .semibold)
+        card.fill(selected ? .controlAccentColor.withAlphaComponent(0.23) : .clear, 24)
+        let choose = card.button("", card.bounds) { [weak self] in
+          UserDefaults.standard.set(m.rawValue, forKey: LauncherMode.key)
+          self?.refresh()
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(index + 1) / \(steps.count)")
-        .padding(.vertical, 22)
-        .modifier(WelcomeEntrance(appeared: appeared, delay: 0.31, travel: 16))
-        HStack(spacing: 10) {
-          if index > 0 {
-            Button { withAnimation(motion) { index -= 1 } } label: {
-              Text(tr("Back", "이전")).frame(minWidth: 64)
-            }.buttonStyle(.bordered)
-          }
-          Button {
-            if last { done() }
-            else if step == .trackpad { failed = !settings(trusted) }
-            else { advance() }
-          } label: {
-            Text(primaryLabel).frame(minWidth: 98)
-          }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-        }.controlSize(.large)
-        .modifier(WelcomeEntrance(appeared: appeared, delay: 0.36, travel: 18))
-        VStack(spacing: 8) {
-          if step == .trackpad {
-            HStack(spacing: 18) {
-              if !trusted {
-                Button(GestureSettings.permissionTitle()) { failed = !settings(true) }
-              }
-              Button(tr("Continue", "계속")) { advance() }
-            }.buttonStyle(.link)
-            if failed {
-              Text(tr("Open System Settings → Trackpad manually.", "시스템 설정에서 트랙패드를 직접 열어주세요."))
-            }
-          } else {
-            if board.iconSaveFailed && step == .icon {
-              Text(tr("Couldn't save the Finder icon.", "Finder 아이콘을 저장하지 못했습니다."))
-            }
-            if !last {
-              HStack(spacing: 20) {
-                if step.demo && !reduce {
-                  Button { replay += 1 } label: {
-                    Label(tr("Replay", "다시 보기"), systemImage: "arrow.counterclockwise")
-                  }
-                }
-                Button(tr("Skip Setup", "설정 건너뛰기"), action: done).keyboardShortcut(.cancelAction)
-              }.buttonStyle(.link)
-            }
-          }
-        }.padding(.top, 16).frame(height: 64, alignment: .top)
-        .modifier(WelcomeEntrance(appeared: appeared, delay: 0.4, travel: 18))
+        choose.isBordered = false
+        choose.setAccessibilityLabel(m.title)
       }
-      Spacer(minLength: 16)
-    }
-    .onReceive(practice.gesturesConfigured) {
-      if step == .trackpad { advance() }
-    }
-    .onChange(of: step) {
-      dockVisibility(step == .dock)
-      failed = false
-      practice.reset()
-      practice.ready = step == .practice
-      trusted = AXIsProcessTrusted()
-    }
-    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-      trusted = AXIsProcessTrusted()
-    }
-    .padding(.horizontal, 24)
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Color.black.opacity(0.22).ignoresSafeArea())
-    .onAppear { DispatchQueue.main.async { appeared = true } }
-  }
-
-  private func advance() {
-    if !last { withAnimation(motion) { index += 1 } }
-  }
-
-  private var primaryLabel: String {
-    if last { return tr("Open Rocket", "Rocket 열기") }
-    if step == .trackpad {
-      return tr("Open Trackpad Settings", "트랙패드 설정 열기")
-    }
-    return tr("Continue", "계속")
-  }
-
-  @ViewBuilder private var illustration: some View {
-    if step == .mode {
-      ModeTour(icon: board.iconChoice)
-    } else if step.demo {
-      TourGrid(step: step, trackpad: trackpad, replay: replay)
-    } else if step == .icon {
-      DockPicker(board: board)
-    } else if step == .dock {
-      VStack(spacing: 12) {
-        AppDragIcon(icon: board.iconChoice).frame(width: 142, height: 142)
-        Image(systemName: "hand.draw").font(.title).foregroundStyle(.secondary)
-          .accessibilityHidden(true)
-      }
-    } else if step == .trackpad {
-      VStack(spacing: 0) {
-        ForEach([tr("Show Desktop", "데스크탑 보기"), tr("Apps", "앱")], id: \.self) { title in
-          HStack(spacing: 14) {
-            Image(systemName: title == tr("Apps", "앱") ? "2.circle" : "1.circle")
-              .font(.title2).foregroundStyle(.secondary)
-            Text(title).font(.headline)
-            Spacer()
-            Text(tr("Off", "끔")).foregroundStyle(.secondary)
-            Capsule().fill(.white.opacity(0.18)).frame(width: 36, height: 21)
-              .overlay(alignment: .leading) { Circle().fill(.white).frame(width: 17).padding(2) }
-          }.padding(18)
-          if title != tr("Apps", "앱") { Divider() }
+    case .icon:
+      let dock = art.glass(CGRect(center: art.bounds.center, 394, 94).offsetBy(dx: 0, dy: -65), 28)
+      for (i, name) in ["Mail", "Photos", "", "Music", "Notes"].enumerated() {
+        let image =
+          name.isEmpty
+          ? board.iconChoice.image
+          : NSWorkspace.shared.icon(forFile: "/System/Applications/" + name + ".app")
+        let size: CGFloat = name.isEmpty ? 78 : 72
+        let icon = dock.put(
+          NSImageView(image: image),
+          CGRect(center: CGPoint(x: 197 + CGFloat(i - 2) * 76, y: 47), size, size))
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        if name.isEmpty {
+          icon.wantsLayer = true
+          icon.popIn(board.reduce)
         }
-      }.frame(width: 356).background(.regularMaterial, in: .rect(cornerRadius: 20))
-    } else if step == .practice {
-      PracticeDemo(practice: practice, trackpad: trackpad)
-    } else {
-      Image(nsImage: board.iconChoice.image).resizable().frame(width: 144, height: 144)
-    }
-  }
-}
-
-private struct PracticeDemo: View {
-  @ObservedObject var practice: TourPractice
-  let trackpad: Bool
-  @Environment(\.accessibilityReduceMotion) private var reduce
-  var body: some View {
-    if trackpad {
-      ZStack {
-        FingerPad(progress: reduce ? 0 : practice.progress)
-          .opacity(1 - practice.progress)
-        HStack(spacing: 12) {
-          ForEach(["Mail", "Photos", "Maps"], id: \.self) { name in
-            Image(nsImage: NSWorkspace.shared.icon(forFile: "/System/Applications/\(name).app"))
-              .resizable().frame(width: 86, height: 86)
-          }
-        }.opacity(practice.progress).scaleEffect(reduce ? 1 : 1.25 - practice.progress * 0.25)
       }
-    } else { KeyCaps(pressed: false) }
+      addIcons(to: art, board: board, at: 152) { [weak self] in self?.refresh() }
+    case .dock:
+      let icon = art.put(
+        DragSource(image: board.iconChoice.image), CGRect(center: art.bounds.center, 142, 142))
+      icon.imageScaling = .scaleProportionallyUpOrDown
+      icon.setAccessibilityLabel("Rocket.app")
+      icon.clipsToBounds = true
+      art.put(
+        NSImageView(image: NSImage(systemSymbolName: "hand.draw", accessibilityDescription: nil)!),
+        CGRect(x: 264, y: 216, width: 32, height: 32))
+    case .trackpad:
+      let card = art.glass(CGRect(x: 80, y: 70, width: 400, height: 140))
+      for (i, k) in ["Show Desktop", "Apps"].enumerated() {
+        card.label(
+          "\(i+1).  " + tr(k), CGRect(x: 18, y: i * 65 + 25, width: 243, height: 26), 16, .medium,
+          .natural)
+        card.label(tr("Off"), CGRect(x: 254, y: i * 65 + 26, width: 60, height: 22))
+        card.put(Toggle(false) { _ in }, CGRect(x: 326, y: i * 65 + 19, width: 46, height: 32))
+          .isEnabled = false
+      }
+    case .practice:
+      let view = art.put(Surface(), art.bounds)
+      for (i, name) in TourScene.names.enumerated() {
+        view.put(
+          NSImageView(
+            image: NSWorkspace.shared.icon(forFile: "/System/Applications/" + name + ".app")),
+          CGRect(center: TourScene.slot(i), 72, 72)
+        ).imageScaling = .scaleProportionallyUpOrDown
+      }
+      practice.$progress.sink { [weak view] progress in
+        view?.alphaValue = 0.32 + 0.68 * progress
+        view?.blur(8 * (1 - progress))
+      }.store(in: &view.bag)
+    case .welcome:
+      art.put(
+        NSImageView(image: board.iconChoice.image), CGRect(center: art.bounds.center, 144, 144)
+      ).imageScaling = .scaleProportionallyUpOrDown
+    default: art.put(TourGrid(step, track, demonstration), art.bounds)
+    }
+    let title = content.label(
+      step.title(trackpad: track), CGRect(x: 0, y: h + 20, width: 760, height: 46), 32, .bold)
+    title.setAccessibilityRole(NSAccessibility.Role(rawValue: "AXHeading"))
+    let detail = NSTextField(wrappingLabelWithString: step.detail(trackpad: track))
+    detail.font = .systemFont(ofSize: 16)
+    detail.alignment = .center
+    detail.textColor = .white.withAlphaComponent(0.82)
+    content.put(detail, CGRect(x: 6, y: h + 74, width: 748, height: 69))
+    for i in steps.indices {
+      let x = 380 + CGFloat(2 * i - steps.count + 1) * 6.5
+      content.put(Surface(), CGRect(center: CGPoint(x: x, y: h + 150), 6, 6)).fill(
+        .white.withAlphaComponent(i == index ? 0.7 : 0.16), 3)
+    }
+    let final = index == steps.count - 1
+    let titleKey = final ? "Open Rocket" : step == .trackpad ? "Open Trackpad Settings" : "Continue"
+    let primary = ActionButton(tr(titleKey)) { [weak self] in
+      guard let self else { return }
+      if final {
+        self.done()
+      } else if self.step == .trackpad {
+        self.openSettings(AXIsProcessTrusted())
+      } else {
+        self.advance(1)
+      }
+    }
+    let w = max(146, primary.intrinsicContentSize.width + 30)
+    let x = (760 - w - (index > 0 ? 120 : 0)) / 2
+    if index > 0 {
+      content.button(tr("Back"), CGRect(x: x, y: h + 175, width: 108, height: 42)) { [weak self] in
+        self?.advance(-1)
+      }
+    }
+    content.put(primary, CGRect(x: x + (index > 0 ? 120 : 0), y: h + 175, width: w, height: 42))
+    primary.keyEquivalent = "\r"
+    primary.bezelStyle = .glass
+    primary.bezelColor = .controlAccentColor
+    if !final {
+      let setup = step == .trackpad
+      let extra = setup ? !AXIsProcessTrusted() : step.demo && !board.reduce
+      if extra {
+        content.button(
+          setup ? GestureSettings.permissionTitle() : tr("Replay"),
+          CGRect(x: 62, y: h + 232, width: 308, height: 34)
+        ) { [weak self] in
+          if setup { self?.openSettings(true) } else { self?.refresh() }
+        }.isBordered = false
+      }
+      let skip = content.button(
+        tr(setup ? "Continue" : "Skip Setup"),
+        CGRect(x: extra ? 380 : 260, y: h + 232, width: 240, height: 34)
+      ) { [weak self] in
+        if setup { self?.advance(1) } else { self?.done() }
+      }
+      skip.isBordered = false
+      skip.keyEquivalent = "\u{1b}"
+    }
+    content.popIn(board.reduce)
+  }
+  func openSettings(_ guided: Bool) {
+    if !settings(guided) {
+      content.label(
+        tr("Open System Settings → Trackpad manually."),
+        CGRect(x: 0, y: content.bounds.height - 18, width: 760, height: 18))
+    }
   }
 }

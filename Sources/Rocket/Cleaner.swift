@@ -1,4 +1,4 @@
-import SwiftUI
+import AppKit
 
 struct RemovalItem: Identifiable, Sendable {
   let url: URL
@@ -208,134 +208,142 @@ struct Cleaner: Sendable {
   }
 }
 
-struct Review: View {
-  @ObservedObject var b: Board
+@MainActor final class ReviewView: Surface {
+  let b: Board
   let tile: Tile
-  @State private var items = [RemovalItem]()
-  @State private var chosen = Set<String>()
-  @State private var loading = true
-  @State private var confirming = false
-  @State private var failures = [String]()
-  @State private var cleaner: Cleaner?
+  var items = [RemovalItem]()
+  var chosen = Set<String>()
+  var loading = true, confirming = false
+  var failures = [String]()
+  var cleaner: Cleaner?
+  var lastSize = CGSize.zero
+  weak var totalLabel: NSTextField?
   var selected: [RemovalItem] { items.filter { chosen.contains($0.id) } }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 15) {
-      HStack(spacing: 14) {
-        Icon(tile: tile, side: 64, lib: b.library)
-        VStack(alignment: .leading, spacing: 4) {
-          Text(tile.name).font(.title2.bold())
-          if loading {
-            Text(tr("Finding related files…", "관련 파일을 찾고 있습니다…"))
-          } else {
-            Text(
-              "\(selected.count) / \(items.count)  ·  "
-                + ByteCountFormatter.string(
-                  fromByteCount: selected.compactMap(\.bytes).reduce(0, +), countStyle: .file)
-            ).foregroundStyle(.secondary)
-          }
-        }
-        Spacer()
-        if loading || b.cleaning { ProgressView().controlSize(.small) }
-      }
-      if !failures.isEmpty {
-        ScrollView { Text(failures.joined(separator: "\n")).textSelection(.enabled) }.frame(
-          maxHeight: 200)
-      } else if !loading {
-        Text(
-          confirming
-            ? tr(
-              "Move these items to the Trash? App data may be lost.",
-              "선택한 항목을 휴지통으로 이동할까요? 앱에 저장한 데이터도 삭제될 수 있습니다.")
-            : tr(
-              "Review the selected items. Shared folders and documents are excluded.",
-              "선택한 항목을 확인하세요. 공유 폴더와 문서는 제외됩니다.")
-        ).fixedSize(horizontal: false, vertical: true)
-        ScrollView {
-          VStack(spacing: 0) {
-            ForEach(confirming ? selected : items) { item in
-              HStack(spacing: 12) {
-                Toggle(
-                  "",
-                  isOn: Binding(
-                    get: { chosen.contains(item.id) },
-                    set: { state in
-                      if state { chosen.insert(item.id) } else { chosen.remove(item.id) }
-                    })
-                ).toggleStyle(.checkbox).labelsHidden().disabled(item.id == tile.id || confirming)
-                VStack(alignment: .leading, spacing: 3) {
-                  Text(item.kind).font(.headline)
-                  Text((item.id as NSString).abbreviatingWithTildeInPath).font(.caption)
-                    .foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle).help(item.id)
-                }
-                Spacer()
-                Text(item.size).monospacedDigit()
-              }.padding(12)
-              Divider()
-            }
-          }
-        }.frame(height: min(310, CGFloat(confirming ? selected.count : items.count) * 67))
-          .background(.black.opacity(0.18), in: .rect(cornerRadius: 12))
-      }
-      HStack {
-        if !confirming && failures.isEmpty && !loading {
-          Button(tr("Select All", "모두 선택")) { chosen = Set(items.map(\.id)) }
-        }
-        Spacer()
-        Button(failures.isEmpty ? tr("Cancel", "취소") : tr("Close", "닫기")) { b.finishReview() }
-        if failures.isEmpty {
-          if confirming {
-            Button(tr("Move to Trash", "휴지통으로 이동"), role: .destructive) { remove() }
-              .buttonStyle(.glass)
-              .foregroundStyle(.white)
-              .background(Color(red: 0.85, green: 0.11, blue: 0.14), in: .rect(cornerRadius: 6))
-              .disabled(loading || selected.isEmpty)
-          } else {
-            Button(tr("Review…", "선택 항목 검토…")) { confirming = true }
-              .disabled(loading || selected.isEmpty)
-          }
-        }
-      }.buttonStyle(.glass).disabled(b.cleaning)
-    }.padding(24).frame(width: 560).glassEffect(
-      .regular.tint(.black.opacity(0.36)), in: .rect(cornerRadius: 28)
-    )
-    .animation(b.reduce ? nil : .easeInOut(duration: 0.2), value: loading)
-    .animation(b.reduce ? nil : .easeInOut(duration: 0.2), value: confirming)
-    .task {
-      let url = URL(fileURLWithPath: tile.id)
-      let paths = Array(b.library.catalog.keys)
-      let scan = Task.detached(priority: .userInitiated) {
+  init(_ board: Board, _ tile: Tile) {
+    b = board
+    self.tile = tile
+    super.init(frame: .zero)
+    let url = URL(fileURLWithPath: tile.id)
+    let paths = Array(board.library.catalog.keys)
+    Task { [weak self] in
+      let result = await Task.detached(priority: .userInitiated) {
         let id = Bundle(url: url)?.bundleIdentifier
         let duplicate = paths.contains {
           $0 != url.path && Bundle(path: $0)?.bundleIdentifier == id
         }
         let worker = Cleaner(app: url, multipleCopies: duplicate)
         return (worker, worker.scan())
-      }
-      let (worker, found) = await withTaskCancellationHandler(
-        operation: { await scan.value }, onCancel: { scan.cancel() })
-      guard !Task.isCancelled else { return }
-      cleaner = worker
-      items = found
-      chosen = Set(found.filter(\.selected).map(\.id))
-      if found.isEmpty {
-        failures = [tr("The app is unavailable or protected.", "앱에 접근할 수 없거나 보호되어 있습니다.")]
-      }
-      #if DEBUG
-        if CommandLine.arguments.contains("--verify-workflow") { confirming = true }
-      #endif
-      loading = false
+      }.value
+      guard let self, self.b.pending == tile else { return }
+      self.cleaner = result.0
+      self.items = result.1
+      self.chosen = Set(result.1.filter(\.selected).map(\.id))
+      if result.1.isEmpty { self.failures = [tr("The app is unavailable or protected.")] }
+      self.loading = false
+      self.refresh()
     }
   }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    if lastSize != bounds.size {
+      lastSize = bounds.size
+      refresh()
+    }
+  }
+  func refresh() {
+    guard bounds.height > 210 else { return }
+    clearViews()
+    let w = bounds.width
+    let h = bounds.height
+    put(Artwork(tile, b.library), CGRect(x: 22, y: 18, width: 62, height: 62))
+    label(tile.name, CGRect(x: 96, y: 28, width: w - 120, height: 28), 21, .semibold, .natural)
+    let total = selected.compactMap(\.bytes).reduce(0, +)
+    totalLabel = label(
+      loading
+        ? tr("Finding related files…")
+        : ByteCountFormatter.string(fromByteCount: total, countStyle: .file),
+      CGRect(x: 96, y: 56, width: w - 118, height: 22), 13, .regular, .natural)
+    totalLabel?.textColor = .secondaryLabelColor
+    let text =
+      confirming
+      ? tr("Move these items to the Trash? App data may be lost.")
+      : tr("Review the selected items. Shared folders and documents are excluded.")
+    let hint = NSTextField(
+      wrappingLabelWithString: failures.isEmpty ? text : failures.joined(separator: "\n"))
+    put(hint, CGRect(x: 24, y: 96, width: w - 48, height: failures.isEmpty ? 50 : h - 184))
+    let y = h - 58
+    let cancel = button(
+      failures.isEmpty ? tr("Cancel") : tr("Close"), CGRect(x: w - 286, y: y, width: 98, height: 34)
+    ) { [b] in b.finishReview() }
+    cancel.bezelStyle = .glass
+    cancel.isEnabled = !b.cleaning
+    guard failures.isEmpty, !loading else { return }
+    let files = confirming ? selected : items
+    let doc = scrollBody(
+      CGRect(x: 24, y: 145, width: w - 48, height: h - 215), height: CGFloat(files.count) * 56)
+    for (i, item) in files.enumerated() {
+      let top = CGFloat(i) * 56
+      let check = doc.button("", CGRect(x: 0, y: top + 13, width: 26, height: 25)) {}
+      check.setButtonType(.switch)
+      check.state = chosen.contains(item.id) ? .on : .off
+      check.setAccessibilityLabel(item.kind)
+      check.isEnabled = item.id != tile.id && !confirming
+      check.run = { [weak self, weak check] in
+        if check?.state == .on {
+          self?.chosen.insert(item.id)
+        } else {
+          self?.chosen.remove(item.id)
+        }
+        guard let self else { return }
+        self.totalLabel?.stringValue = ByteCountFormatter.string(
+          fromByteCount: self.selected.compactMap(\.bytes).reduce(0, +), countStyle: .file)
+      }
+      doc.label(
+        item.kind, CGRect(x: 32, y: top + 6, width: w - 182, height: 20), 14, .semibold, .natural)
+      let path = doc.label(
+        (item.id as NSString).abbreviatingWithTildeInPath,
+        CGRect(x: 32, y: top + 27, width: w - 96, height: 19), 11, .regular, .natural)
+      path.lineBreakMode = .byTruncatingMiddle
+      path.toolTip = item.id
+      path.textColor = .secondaryLabelColor
+      doc.label(
+        item.size, CGRect(x: w - 158, y: top + 6, width: 98, height: 20), 12, .regular, .right)
+    }
+    if !confirming {
+      button(tr("Select All"), CGRect(x: 22, y: y, width: 125, height: 34)) { [weak self] in
+        self?.chosen = Set(files.map(\.id))
+        self?.refresh()
+      }.bezelStyle = .glass
+    }
+    let go = button(
+      confirming ? tr("Move to Trash") : tr("Review…"),
+      CGRect(x: w - 181, y: y, width: 158, height: 34)
+    ) { [weak self] in
+      guard let self else { return }
+      if self.confirming {
+        self.remove()
+      } else {
+        self.confirming = true
+        self.refresh()
+        self.popIn(self.b.reduce)
+      }
+    }
+    go.bezelStyle = .glass
+    go.bezelColor = confirming ? .systemRed : .controlAccentColor
+    go.isEnabled = !b.cleaning && !selected.isEmpty
+  }
   func remove() {
-    guard let cleaner, !b.cleaning else { return }
+    guard let cleaner, confirming, b.pending == tile, !b.cleaning else { return }
     let files = selected
     b.cleaning = true
-    Task { @MainActor in
+    refresh()
+    Task {
       failures = await cleaner.remove(files)
       var info = stat()
       if lstat(tile.id, &info) != 0 && errno == ENOENT { b.removed(tile) }
       b.cleaning = false
-      if failures.isEmpty { b.finishReview() }
+      if failures.isEmpty { b.finishReview() } else { refresh() }
     }
   }
 }

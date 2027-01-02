@@ -1,5 +1,6 @@
+import Combine
 import CryptoKit
-import SwiftUI
+import AppKit
 
 // No absolute paths or user names travel between Macs. Bundle identifiers take
 // precedence, and duplicate installations are disambiguated by their file names.
@@ -399,47 +400,5 @@ enum CloudDecision {
         storage.set(try JSONEncoder().encode(base), forKey: key)
       } catch { failure = true }
     }
-  }
-}
-
-struct CloudSettings: View {
-  let b: Board
-  @ObservedObject var cloud: CloudLayout
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      if cloud.failure {
-        Text(tr("Sync paused. Check the folder and resolve any iCloud Drive file conflicts."))
-          .font(.caption).foregroundStyle(.orange)
-      }
-      if !cloud.connected {
-        HStack(spacing:16) {
-        Text(
-          tr(
-            "Choose the same private iCloud Drive folder on each Mac to sync your layout and custom icons."
-          )
-        )
-        .font(.caption).foregroundStyle(.secondary)
-        .fixedSize(horizontal:false,vertical:true)
-        Spacer(minLength:0)
-        Button(tr("Choose Folder…")) { cloud.choose(b) }.fixedSize()
-        }
-      } else {
-        if cloud.conflict != nil && !cloud.failure {
-          Text(tr("Layouts differ. Choose which one to keep."))
-          HStack {
-            Button(tr("Use This Mac")) { cloud.start(b, choice: .local) }
-            Button(tr("Use iCloud Drive")) { cloud.start(b, choice: .remote) }
-          }
-        } else if cloud.checked && !cloud.failure && !cloud.busy {
-          Text(tr("Layout saved in the selected folder.")).font(.caption).foregroundStyle(
-            .secondary)
-        }
-        HStack {
-          Button(tr("Sync Now")) { cloud.start(b) }
-          Button(tr("Disconnect")) { cloud.disconnect() }
-          if cloud.busy { ProgressView().controlSize(.small) }
-        }
-      }
-    }.frame(maxWidth: .infinity, alignment: .leading).disabled(cloud.busy)
   }
 }

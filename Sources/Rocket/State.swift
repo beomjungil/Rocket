@@ -1,4 +1,5 @@
-import SwiftUI
+import AppKit
+import Combine
 
 @MainActor final class Board: ObservableObject {
   let library = Library()
@@ -26,12 +27,9 @@ import SwiftUI
     group != nil || query.isEmpty
       ? max(1, layout.pages.count) : max(1, (results.count + layout.capacity - 1) / layout.capacity)
   }
-  var folderMotion: Animation {
-    reduce ? .linear(duration: 0) : .timingCurve(0.25, 0.60, 0.24, 1, duration: 0.39)
-  }
   func expand(_ id: String) {
     guard group == id else { return }
-    withAnimation(folderMotion) { expanded = true }
+    expanded = true
   }
   @Published var query = "" {
     didSet {
@@ -155,9 +153,11 @@ import SwiftUI
   var width: CGFloat = 1000
   var last = Date.distantPast
   var reduce: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-  var motion: Animation { reduce ? .linear(duration: 0.12) : .spring(duration: 0.32, bounce: 0.08) }
+
   var folder: Tile? { layout.all.first { $0.id == group } }
-  var items: [Tile] { folder.map { library.members($0).compactMap { library.catalog[$0] } } ?? results }
+  var items: [Tile] {
+    folder.map { library.members($0).compactMap { library.catalog[$0] } } ?? results
+  }
   var size: Int { group == nil ? layout.capacity : 9 }
   var current: Int { group == nil ? page : sub }
   var normal: Bool { group == nil && query.isEmpty }
@@ -165,6 +165,21 @@ import SwiftUI
   func tiles(_ p: Int) -> [Tile] {
     if normal { return layout.pages.indices.contains(p) ? layout.pages[p] : [] }
     return Array(items.dropFirst(p * size).prefix(size))
+  }
+  func reloadApplications(_ apps: [Tile]) {
+    let selection = selected.flatMap { index -> String? in
+      let cells = tiles(current)
+      return cells.indices.contains(index) ? cells[index].id : nil
+    }
+    let fresh = library.scan(storage: storage, discovered: apps)
+    if fresh != layout {
+      undo.removeAll()
+      redo.removeAll()
+    }
+    apply(fresh)
+    if let selection { selected = tiles(current).firstIndex { $0.id == selection } }
+    if selected == nil && !query.isEmpty && !tiles(current).isEmpty { selected = 0 }
+    needsScan = false
   }
   func save() {
     storage.set(try? JSONEncoder().encode(layout), forKey: "layout")
@@ -185,7 +200,7 @@ import SwiftUI
     apply(next)
   }
   func apply(_ value: Layout) {
-    withAnimation(motion) {
+    do {
       marked.removeAll()
       layout = value
       home = min(home, max(0, layout.pages.count - 1))
@@ -234,7 +249,10 @@ import SwiftUI
   }
   func back() {
     if cleaning { return }
-    if customizing != nil { customizing = nil; return }
+    if customizing != nil {
+      customizing = nil
+      return
+    }
     if pending != nil {
       finishReview()
       return
@@ -254,10 +272,11 @@ import SwiftUI
     if let id = group {
       guard expanded else { return }
       selected = nil
-      withAnimation(folderMotion, completionCriteria: .logicallyComplete) {
+      do {
         slide.reset()
         expanded = false
-      } completion: {
+      }
+      DispatchQueue.main.asyncAfter(deadline: .now() + (reduce ? 0.01 : 0.41)) {
         guard self.group == id, !self.expanded else { return }
         self.group = nil
         self.focus += 1
@@ -265,7 +284,7 @@ import SwiftUI
       return
     }
     if overview {
-      withAnimation(motion) {
+      do {
         group = nil
         overview = false
         slide.reset()
@@ -279,7 +298,7 @@ import SwiftUI
     }
   }
   func go(_ p: Int) {
-    withAnimation(motion) {
+    do {
       slide.reset()
       let n = min(max(0, p), count - 1)
       if group == nil { page = n } else { sub = n }
@@ -288,7 +307,9 @@ import SwiftUI
   }
   func wheel(_ event: NSEvent) {
     guard group == nil || expanded else { return }
-    guard !overview, !settings, customizing == nil, pending == nil, drag == nil, event.momentumPhase.isEmpty else {
+    guard !overview, !settings, customizing == nil, pending == nil, drag == nil,
+      event.momentumPhase.isEmpty
+    else {
       return
     }
     let x = event.scrollingDeltaX
@@ -301,7 +322,9 @@ import SwiftUI
       }
       return
     }
-    let span = group == nil ? width : FolderGeometry(side: FolderGeometry.side(forHeight: height)).viewport.width
+    let span =
+      group == nil
+      ? width : FolderGeometry(side: FolderGeometry.side(forHeight: height)).viewport.width
     if event.phase.contains(.began) { slide.reset() }
     if event.phase.contains(.cancelled) {
       go(current)
@@ -316,6 +339,11 @@ import SwiftUI
   }
   var height: CGFloat = 900
   func key(_ e: NSEvent) -> Bool {
+    if let input = NSApp.keyWindow?.firstResponder as? NSTextView, input.hasMarkedText(),
+      (123...126).contains(e.keyCode) || [36, 76, 53].contains(e.keyCode)
+    {
+      return false
+    }
     if e.keyCode == 53 {
       back()
       return true
@@ -327,18 +355,13 @@ import SwiftUI
     }
     if settings { return false }
     if editing { return false }
-    if let input = NSApp.keyWindow?.firstResponder as? NSTextView, input.hasMarkedText(),
-      (123...126).contains(e.keyCode)
-    {
-      return false
-    }
     if e.modifierFlags.contains(.command) {
       if e.keyCode == 6 && query.isEmpty {
         history(e.modifierFlags.contains(.shift))
         return true
       }
       if e.keyCode == 35 && normal {
-        withAnimation(motion) { overview.toggle() }
+        do { overview.toggle() }
         return true
       }
       return false

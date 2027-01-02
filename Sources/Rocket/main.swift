@@ -1,5 +1,6 @@
 import Combine
-import SwiftUI
+import CoreServices
+import AppKit
 
 final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
 @MainActor final class Controller: NSObject, NSApplicationDelegate {
@@ -7,6 +8,8 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   static let overlayLevel = NSWindow.Level(
     rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 100)
   let b = Board()
+  var startupCatalog: Task<[Tile], Never>?
+  private weak var launcher: LauncherView?
   private weak var fullContent: NSView?
   lazy var compactModel = CompactModel(b)
   var compact = false
@@ -39,7 +42,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   }
   let panel = Panel(
     contentRect: .zero, styleMask: [.borderless, .fullSizeContentView], backing: .buffered,
-    defer: false)
+    defer: true)
   private var observers = Set<AnyCancellable>()
   var generation = 0
   var dockSession = false
@@ -63,7 +66,43 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
   }
 
-  var lastScan = Date.distantPast
+  private var applicationMonitor: ApplicationMonitor?
+  private var rescan: Task<Void, Never>?
+  private var lastScan = Date.distantPast
+  private var lastDiscovered = [String: Tile]()
+  func watchApplications(since event: FSEventStreamEventId) {
+    applicationMonitor = ApplicationMonitor(paths: Library.applicationPaths, since: event) {
+      [weak self] in self?.scheduleScan()
+    }
+  }
+
+  private var defersCatalogChange: Bool {
+    lastScan == .distantPast || b.cleaning || b.drag != nil || tracking != nil || dockSession
+      || b.pending != nil || b.customizing != nil
+      || (b.visible && (b.editing || b.organizing || b.settings || (compact && compactModel.editing)))
+  }
+
+  private func scheduleScan() {
+    rescan?.cancel()
+    rescan = Task { @MainActor [weak self] in
+      do {
+        try await Task.sleep(for: .milliseconds(160))
+        guard let self else { return }
+        // Read a fresh snapshot after editing finishes, never during a drag.
+        while self.defersCatalogChange {
+          try await Task.sleep(for: .milliseconds(250))
+        }
+        let apps = await Task.detached(priority: .utility) { Library.discover() }.value
+        try Task.checkCancellation()
+        if self.defersCatalogChange {
+          self.scheduleScan()
+          return
+        }
+        self.rescan = nil
+        self.refresh(discovered: apps)
+      } catch { return }
+    }
+  }
   private var tracking: (device: UInt, inward: Bool)?
   let backdrop = NSVisualEffectView()
   func updateMenu() {
@@ -98,8 +137,9 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     backdrop.frame = container.bounds
     backdrop.autoresizingMask = [.width, .height]
     container.addSubview(backdrop)
-    let host = NSHostingView(rootView: LocalizedRoot(content: Screen(b: b)))
-    host.sizingOptions = []
+    let host = LauncherView(b)
+    launcher = host
+
     host.frame = container.bounds
     host.autoresizingMask = [.width, .height]
     container.addSubview(host)
@@ -124,7 +164,6 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     panel.isReleasedWhenClosed = false
     panel.alphaValue = 0
     panel.animationBehavior = .none
-    if LauncherMode.current() == .fullScreen { installFullScreen() }
     b.close = { [weak self] in self?.dismiss() }
     b.$pending.removeDuplicates().dropFirst().sink { [weak self] value in
       guard let self, self.compact, self.b.visible else {return}
@@ -203,20 +242,31 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     }
     #if DEBUG
       if CommandLine.arguments.contains("--verify-workflow") {
+        installFullScreen()
         runSmokeTest()
         return
       }
     #endif
     needsWelcome = WelcomeStep.pending(defaults)
     b.replayWelcome = { [weak self] in self?.startWelcome() }
-    if !CommandLine.arguments.contains("--background") {
-      show(fromLaunch: true)
-    } else {
-      refresh()
-      b.cloud.start(b)
-      if LauncherMode.current() == .fullScreen, let screen = NSScreen.main {
-        resize(screen)
-        panel.contentView?.layoutSubtreeIfNeeded()
+    let background = CommandLine.arguments.contains("--background")
+    if needsWelcome && !background { startWelcome() }
+    let discovery = startupCatalog
+    startupCatalog = nil
+    Task { @MainActor [weak self] in
+      let apps = await discovery?.value
+      // A Dock reopen, shortcut or gesture may have presented Rocket already.
+      guard let self, self.generation == 0, !self.b.visible else { return }
+      self.refresh(discovered: apps)
+      if background {
+        self.b.cloud.start(self.b)
+        if !self.needsWelcome, LauncherMode.current() == .fullScreen, let screen = NSScreen.main {
+          self.resize(screen)
+          self.installFullScreen()
+          self.panel.contentView?.layoutSubtreeIfNeeded()
+        }
+      } else if !self.welcome.active && !self.needsWelcome {
+        self.show(fromLaunch: true)
       }
     }
   }
@@ -273,7 +323,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   func resize(_ screen: NSScreen) {
     b.width = screen.frame.width
     b.height = screen.frame.height
-    panel.setFrame(screen.frame, display: true)
+    if panel.frame != screen.frame { panel.setFrame(screen.frame, display: panel.isVisible) }
   }
   func enterCorner(_ corner: HotCorner, on screen: NSScreen) {
     guard !welcome.active, tracking == nil, b.drag == nil, !b.settings,
@@ -285,17 +335,18 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     if dockSession || panel.attachedSheet != nil || b.cleaning || welcome.shortcut() { return }
     if b.visible { dismiss() } else { show(corner: corner, on: screen) }
   }
-  func refresh() {
-    if b.needsScan || Date().timeIntervalSince(lastScan) > 30 {
-      let fresh = b.library.scan()
-      if fresh != b.layout {
-        b.undo.removeAll()
-        b.redo.removeAll()
-      }
-      b.layout = fresh
-      b.save()
-      lastScan = Date()
-      b.needsScan = false
+  func refresh(discovered: [Tile]? = nil) {
+    if let discovered {
+      let snapshot = Dictionary(discovered.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+      defer { lastScan = Date() }
+      guard lastScan == .distantPast || b.needsScan || snapshot != lastDiscovered else { return }
+      lastDiscovered = snapshot
+      b.reloadApplications(discovered)
+      if compact && b.visible { compactModel.prepare(preservingContext: true) }
+    } else if lastScan == .distantPast {
+      refresh(discovered: Library.discover())
+    } else if rescan == nil && (b.needsScan || Date().timeIntervalSince(lastScan) > 30) {
+      scheduleScan()
     }
   }
   func pinch(_ event: Pinch.Event, device: UInt) {
@@ -318,6 +369,8 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       guard !b.cleaning, b.pinchEnabled, tracking == nil, inward != b.visible, b.drag == nil else {
         return
       }
+      b.entrance.stop()
+
       tracking = (device, inward)
       if inward { show() }
     case .progress(let value):
@@ -346,6 +399,7 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
   func show(fromLaunch: Bool = false, corner: HotCorner = .off, on target: NSScreen? = nil) {
     if needsWelcome || welcome.active { startWelcome(); return }
     generation += 1
+    b.entrance.stop()
     guard
       let screen = target ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
         ?? NSScreen.main
@@ -397,15 +451,11 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
     b.focus += 1
     if b.reduce { b.entrance.spread = 0 }
     b.visible = true
+    if !compact { launcher?.render() }
     panel.contentView?.layoutSubtreeIfNeeded()
+    if tracking == nil { animate(opening: true) }
     panel.makeKeyAndOrderFront(nil)
     panel.displayIfNeeded()
-    let interactive = tracking != nil
-    let presentation = generation
-    DispatchQueue.main.async { [weak self] in
-      guard !interactive, let self, self.generation == presentation, self.b.visible else { return }
-      self.animate(opening: true)
-    }
     if !NSApp.isActive { requestActivation() }
   }
   // Accessory apps can be denied a direct activation after a Dock handoff.
@@ -424,52 +474,34 @@ final class Panel: NSWindow { override var canBecomeKey: Bool { true } }
       }
     }
   }
-  func animate(opening: Bool, settling: Bool = false) {
-    // Only the cells travel. The live material and fixed controls crossfade in place.
-    let duration = b.reduce ? 0.14 : (settling ? 0.19 : (opening ? 0.38 : 0.29))
-    let movement: Animation =
-      settling
-      ? .easeOut(duration: duration)
-      : opening
-        ? .timingCurve(0.18, 0.69, 0.22, 1, duration: duration)
-        : .timingCurve(0.43, 0, 0.8, 0.45, duration: duration)
-    withAnimation(movement) { b.entrance.spread = opening || b.reduce ? 0 : 1 }
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = duration
-      context.timingFunction =
-        settling
-        ? CAMediaTimingFunction(name: .easeOut)
-        : opening
-          ? CAMediaTimingFunction(controlPoints: 0.2, 0.55, 0.29, 1)
-          : CAMediaTimingFunction(controlPoints: 0.42, 0, 0.75, 0.55)
-      panel.animator().alphaValue = opening ? 1 : 0
-    } completionHandler: { [weak self, token = generation] in
-      MainActor.assumeIsolated {
-        guard let self, opening, self.generation == token else { return }
-        self.openingFocus = nil
+  func animate(opening: Bool, settling: Bool = false, forUpdate: Bool = false) {
+    b.entrance.animate(window: panel, opening: opening, reduced: b.reduce, settling: settling) {
+      [weak self, token = generation] in
+      guard let self, self.generation == token, opening == self.b.visible else { return }
+      if opening { self.openingFocus = nil }
+      else {
+        self.panel.orderOut(nil)
+        NSApp.presentationOptions = []
+        if !forUpdate && NSApp.isActive { NSApp.hide(nil) }
       }
     }
   }
   func dismiss(settling: Bool = false, forUpdate: Bool = false) {
     tracking = nil
     guard b.visible else { return }
-    let token = generation
     openingFocus = nil
     if compact && !b.settings { compactClick.mark() }
     b.visible = false
-    animate(opening: false, settling: settling)
-    DispatchQueue.main.asyncAfter(deadline: .now() + (b.reduce ? 0.15 : (settling ? 0.20 : 0.31))) {
-      [weak self] in
-      guard let self, self.generation == token else { return }
-      self.panel.orderOut(nil)
-      NSApp.presentationOptions = []
-      if !forUpdate && NSApp.isActive { NSApp.hide(nil) }
-    }
+    animate(opening: false, settling: settling, forUpdate:forUpdate)
   }
 }
 MainActor.assumeIsolated {
+  let event = FSEventsGetCurrentEventId()
+  let discovery = Task.detached(priority: .userInitiated) { Library.discover() }
   let app = NSApplication.shared
   let controller = Controller()
+  controller.startupCatalog = discovery
+  controller.watchApplications(since: event)
   app.delegate = controller
   app.setActivationPolicy(.accessory)
   withExtendedLifetime(controller) { app.run() }

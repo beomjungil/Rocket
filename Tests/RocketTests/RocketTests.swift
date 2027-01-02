@@ -318,10 +318,9 @@ let apps = (0..<78).map { Tile("/\($0).app", "App \($0)") }
 }
 
 @Test func folderPagesStayOnePlateWidthApartDuringCollapse() {
-  var incoming = FolderPageOffset(distance: -1, width: 560)
-  var outgoing = FolderPageOffset(distance: 0, width: 560)
-  incoming.animatableData = .init(-0.5, 320)
-  outgoing.animatableData = .init(0.5, 320)
-  #expect(incoming.effectValue(size: .zero).m31 == -160)
-  #expect(outgoing.effectValue(size: .zero).m31 == 160)
+  for current in [1, 2, 5] {
+    let closing = FolderPagePosition(current: current, expanded: false)
+    #expect(closing.collapseOffset(0, width: 320, expansion: 0.5) == -160)
+    #expect(closing.collapseOffset(current, width: 320, expansion: 0.5) == 160)
+  }
 }
